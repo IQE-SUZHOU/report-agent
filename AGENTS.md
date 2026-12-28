@@ -4,8 +4,8 @@ This repository turns defect reports and summary test reports into Plane defect 
 
 ## Layout & boundaries
 
-- `harness/langchain/`: LangChain Report Agent (Python package `report_agent`, CLI `report-agent` + FastAPI)
-- `tools/ticket-adapter/`: platform-neutral ticket adapter (Python package `ticket_adapter`, CLI `ticket-adapter`; Plane backend today, Jira / Azure DevOps planned), depended on by the harness
+- `harness/langchain/`: LangChain Report Agent (Python package `report_agent`, CLI `report-agent` + FastAPI); standalone uv project with its own `uv.lock` and `.venv`
+- `tools/ticket-adapter/`: platform-neutral ticket adapter (Python package `ticket_adapter`, CLI `ticket-adapter`; Plane backend today, Jira / Azure DevOps planned); standalone uv project with its own `uv.lock` and `.venv`, depended on by the harness
 - `skills/`: business skill docs (failure-analysis / regression-analysis / report-generation)
 - `tools/ticket-adapter/skills/`: tool usage skill (ticket-management)
 - `invoker/`: Jenkins fetching & scheduling service (placeholder, not implemented yet)
@@ -14,23 +14,25 @@ This repository turns defect reports and summary test reports into Plane defect 
 
 ## Development commands
 
-- `make bootstrap`: `uv sync` — create `.venv` and install both workspace packages plus the dev group from `uv.lock`
-- `make lock`: refresh `uv.lock` after changing dependencies (`uv lock`)
-- `make test`: run all pytest suites (offline, no intranet access)
+- `make bootstrap`: `uv sync` in each component — creates `harness/langchain/.venv` and `tools/ticket-adapter/.venv` from their own `uv.lock` (no root env)
+- `make lock`: refresh each component's `uv.lock` after changing dependencies (`uv lock` per component)
+- `make test`: run all component pytest suites (offline, no intranet access)
 - `make demo`: offline mock demo (rule-based mock LLM + file-backed mock Plane)
-- `make serve`: start the HTTP API (127.0.0.1:8000)
-- `make package`: build the ticket-adapter wheel + sdist into `dist/` (`uv build`)
-- `.venv/bin/report-agent ...` / `.venv/bin/ticket-adapter ...`: component CLIs
+- `make serve`: start the harness HTTP API (127.0.0.1:8000)
+- `make package`: build the ticket-adapter wheel + sdist into `dist/` (component `uv build`)
+- `harness/langchain/.venv/bin/report-agent ...` / `tools/ticket-adapter/.venv/bin/ticket-adapter ...`: component CLIs
 
 ## Layered Makefiles
 
 Run **`make ticket-adapter`** from the repository root to build the standalone
-CLI and its skills. Install uv first. The component uses locked dependencies.
-Use `make package` separately for Python wheel and source distributions.
+CLI and its skills. Install uv first. Each component is a standalone uv project
+that owns its env and uses its own locked dependencies; the repo root has no uv
+project. Use `make package` separately for Python wheel and source distributions.
 
 | Layer | Responsibility | Example |
 | --- | --- | --- |
-| Root Makefile | Default to help, expose shortcuts and aggregate builds | `make ticket-adapter`, `make tools` |
+| Root Makefile | Default to help, expose shortcuts and dispatch to components | `make ticket-adapter`, `make test` |
+| harness/langchain/Makefile | Own env sync, tests and serving | `make -C harness/langchain test` |
 | tools/Makefile | Register tools in `TOOLS` and dispatch each build | `make -C tools ticket-adapter` |
 | tools/<tool>/Makefile | Own dependencies, checks, packaging and cleanup | `make -C tools/ticket-adapter build` |
 
@@ -57,8 +59,8 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 
 - Build only affected components. For shared tool changes, lint and test each
   affected tool and run `make tools`. Run `make test` for cross-component
-  interface changes after bootstrapping the workspace. Full release,
-  invoker and harness build targets are not yet defined.
+  interface changes after bootstrapping both components. Full release and
+  invoker build targets are not yet defined.
 - Build Python executables with uv and PyInstaller on each target OS and
   architecture. Keep the launcher aligned with the declared console script.
   Windows executables use the `.exe` suffix.
@@ -80,6 +82,6 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 - Business rules live in `skills/**/SKILL.md`; update the matching SKILL doc when behavior changes
 - Dedupe/idempotency relies on `<!-- report-agent:fp=... -->` markers in ticket descriptions and `<!-- report-agent-comment:... -->` in comments; do not remove them
 - Review is an async side path: filing must never wait for review; review actions only touch already-created tickets
-- Dependencies: edit `pyproject.toml`, run `make lock`, commit `uv.lock`; `make bootstrap` reconciles `.venv` (source edits are live via editable installs)
+- Dependencies: each uv-managed project owns its env and lockfile. Edit the component's `pyproject.toml`, run `make lock` (or `uv lock` inside the component), commit its `uv.lock`; `make bootstrap` reconciles each component's own `.venv` (source edits are live via editable installs). The harness pulls in ticket-adapter as an editable path dependency, never the reverse
 - Dependency direction: `harness/langchain` -> `tools/ticket-adapter`; never the reverse
 - All repository content (code, comments, docs, prompts, fixtures) must be written in English

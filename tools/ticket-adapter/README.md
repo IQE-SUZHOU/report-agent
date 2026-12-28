@@ -48,17 +48,58 @@ src/ticket_adapter/
 
 ## Installation
 
-The repo is a uv workspace; from the repository root:
+ticket-adapter is a standalone uv project that owns its env and lockfile
+(`tools/ticket-adapter/uv.lock`). From the component directory:
 
 ```bash
-make bootstrap    # creates .venv and installs ticket-adapter + report-agent editable
-make package      # builds wheel + sdist into dist/ (uv build --package ticket-adapter)
+cd tools/ticket-adapter
+uv sync --extra dev --group build-tools   # creates .venv from uv.lock (deps + pytest + build tools)
+uv lock                                   # refresh uv.lock after changing pyproject.toml
 ```
 
-Standalone install of the built artifact:
+From the repository root, `make bootstrap` syncs this component (and the
+harness) into their own envs; `make package` builds the wheel + sdist into
+`dist/`; `make ticket-adapter` builds the standalone binary + bundled skills.
+
+Install the wheel into any Python environment:
 
 ```bash
 uv pip install dist/ticket_adapter-0.1.0-py3-none-any.whl
+```
+
+Or run the standalone binary — no Python environment needed on the target:
+
+```bash
+dist/tools/ticket-adapter/ticket-adapter --help
+```
+
+## Standalone binary
+
+`make ticket-adapter` from the repo root dispatches through the layered
+Makefiles (root -> `tools/Makefile` -> `tools/ticket-adapter/Makefile`) and runs
+PyInstaller via `uv run --locked --group build-tools` (run inside the component).
+
+- Artifact: `dist/tools/ticket-adapter/ticket-adapter` — a self-contained
+  onefile executable (~22 MB on Linux x86_64) bundling CPython and all
+  dependencies; the target machine needs no Python, uv, or virtualenv.
+- The complete `skills/` tree is mirrored beside the binary
+  (`dist/tools/ticket-adapter/skills/`), so agents can load the
+  ticket-management skill from the same directory.
+- Builds are per-OS/architecture: run `make ticket-adapter` on each target
+  platform (Windows produces `ticket-adapter.exe`).
+- Component targets: `make -C tools/ticket-adapter build|lint|test|clean`
+  (`clean` removes only this tool's own outputs).
+
+Verification sequence after packaging changes (from `AGENTS.md`, mocks only —
+never live tickets during builds):
+
+```bash
+make -C tools/ticket-adapter lint
+make -C tools/ticket-adapter test
+make ticket-adapter
+./dist/tools/ticket-adapter/ticket-adapter --help
+test -s dist/tools/ticket-adapter/skills/ticket-management/SKILL.md
+diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 ```
 
 ## Configuration
@@ -121,6 +162,102 @@ Use the returned `id` for follow-up `get` / `update` / `comment` calls; use
 `key` and `url` in reports and human-facing output. The full agent-facing
 reference lives in [`skills/ticket-management/SKILL.md`](skills/ticket-management/SKILL.md).
 
+## Example output
+
+Captured from the standalone binary against the offline mock backend (default
+`OPS` project, `PLANE_MOCK_STORE` pointing at a fresh JSON file). Real Plane
+returns the same shapes with real ids, keys, and URLs.
+
+```bash
+ticket-adapter tickets create \
+  --title "[vLLM][MI300X] Llama-3.1-70B throughput drops by 15%" \
+  --description-file desc.md --priority high \
+  --labels "type:performance-regression,framework:vllm,source:agent" --json
+```
+
+returns the full neutral `Ticket` — Markdown rendered to HTML, labels ensured
+by name, default state `Backlog`:
+
+```json
+{
+  "id": "iss-17990b4a14",
+  "key": "OPS-1",
+  "title": "[vLLM][MI300X] Llama-3.1-70B throughput drops by 15%",
+  "description_html": "<h2>Summary</h2>\n<p>Throughput drops ~15% after the scheduler change.</p>\n<ul>\n<li>baseline build: 1021</li>\n<li>regression build: 1024</li>\n</ul>",
+  "priority": "high",
+  "state": "Backlog",
+  "state_group": "backlog",
+  "labels": [
+    "type:performance-regression",
+    "framework:vllm",
+    "source:agent"
+  ],
+  "url": "http://localhost:8000/mock-plane/mock-workspace/projects/mock-project/issues/iss-17990b4a14",
+  "created_at": "2026-12-28T08:51:05Z",
+  "updated_at": "2026-12-28T08:51:05Z"
+}
+```
+
+`tickets list` (text form; `--json` returns an array of the same `Ticket`
+objects):
+
+```text
+OPS-1  [high]  (Backlog)  [vLLM][MI300X] Llama-3.1-70B throughput drops by 15%  labels=type:performance-regression,framework:vllm,source:agent
+  url: http://localhost:8000/mock-plane/mock-workspace/projects/mock-project/issues/iss-17990b4a14
+```
+
+```bash
+ticket-adapter tickets update iss-17990b4a14 --state "In Progress" \
+  --add-labels needs-reproduction
+```
+
+```text
+OPS-1  [high]  (In Progress)  [vLLM][MI300X] Llama-3.1-70B throughput drops by 15%  labels=type:performance-regression,framework:vllm,source:agent,needs-reproduction
+  url: http://localhost:8000/mock-plane/mock-workspace/projects/mock-project/issues/iss-17990b4a14
+```
+
+```bash
+ticket-adapter tickets comment iss-17990b4a14 \
+  --body "Observed again on build **1024**." --json
+```
+
+```json
+{
+  "id": "cmt-9d22cd6748",
+  "ticket_id": "iss-17990b4a14",
+  "body_html": "<p>Observed again on build <strong>1024</strong>.</p>",
+  "created_at": "2026-12-28T08:51:06Z"
+}
+```
+
+`states resolve --group started --json`:
+
+```json
+{
+  "id": "state-in-progress",
+  "name": "In Progress",
+  "group": "started"
+}
+```
+
+`labels list`:
+
+```text
+lbl-19da9e2985  framework:vllm
+lbl-b334193189  needs-reproduction
+lbl-311426fe7e  source:agent
+lbl-12d1d31e25  type:performance-regression
+```
+
+Failures print `error: ...` to stderr and exit with code `2`:
+
+```console
+$ ticket-adapter tickets get iss-missing
+error: ticket iss-missing not found
+$ echo $?
+2
+```
+
 ## Python API
 
 ```python
@@ -159,8 +296,13 @@ LangChain tool layer; the dependency direction is always harness -> adapter.
 ## Development
 
 ```bash
-make test       # from the repo root: all suites, fully offline
-make package    # build wheel + sdist into dist/
+make test                              # from the repo root: all suites, fully offline
+make package                           # build wheel + sdist into dist/
+make ticket-adapter                    # build the standalone binary + bundled skills
+make -C tools/ticket-adapter lint      # ruff on src / tests / standalone.py
+make -C tools/ticket-adapter test      # adapter suite only (mock backend)
+make -C tools/ticket-adapter sync      # uv sync this component's own .venv
+make -C tools/ticket-adapter lock      # refresh this component's uv.lock
 ```
 
 Tests cover the mock backend lifecycle, the CLI surface, and the backend

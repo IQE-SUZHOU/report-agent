@@ -1,8 +1,17 @@
-RUN := uv run --locked --package ticket-adapter --group build-tools
+RUN := uv run --locked --group build-tools
 OUT := ../../dist/tools/ticket-adapter
 WORK := build/standalone
 
-.PHONY: build lint test clean
+.PHONY: build lint test clean bootstrap sync lock package
+
+bootstrap: sync
+
+sync:
+	uv sync --extra dev --group build-tools
+
+lock:
+	uv lock
+
 build:
 	mkdir -p $(WORK) $(OUT)
 	$(RUN) python -m PyInstaller --noconfirm --onefile --log-level WARN \
@@ -18,6 +27,9 @@ lint:
 
 test:
 	PLANE_BACKEND=mock $(RUN) --extra dev python -m pytest tests
+
+package:
+	uv build --out-dir ../../dist
 
 clean:
 	rm -rf $(WORK) $(OUT)
