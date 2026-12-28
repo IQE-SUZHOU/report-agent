@@ -1,0 +1,171 @@
+from report_agent.agent import ReportAgent
+from report_agent.render import parse_marker
+from ticket_adapter import build_client
+
+from conftest import EXAMPLES
+
+
+class _BoomTool:
+    def invoke(self, _args):
+        raise RuntimeError("plane unavailable")
+
+
+def test_single_json_creates_ticket_and_review(settings):
+    agent = ReportAgent(settings)
+    result = agent.run(source=EXAMPLES / "single_defect.json")
+
+    assert result.report_type == "single_defect"
+    assert result.input_mode == "json"
+    assert result.llm_mode == "mock"
+    assert result.counts == {"total": 1, "created": 1, "duplicate_commented": 0, "already_recorded": 0, "failed": 0}
+
+    outcome = result.outcomes[0]
+    assert outcome.action == "created"
+    assert outcome.plane_issue_identifier == "TST-1"
+    assert outcome.review_id
+
+    plane = build_client(settings)
+    issues = plane.list_issues()
+    assert len(issues) == 1
+    issue = issues[0]
+    assert issue.name == "GPU reset fails with SMU timeout on Navi48-14"
+    assert issue.priority == "high"
+    assert issue.state_name == "Backlog"
+    assert set(issue.label_names) == {"report-agent", "needs-review", "smu", "gpu-reset"}
+    assert "<h3>Steps to Reproduce</h3>" in issue.description_html
+    marker = parse_marker(issue.description_html)
+    assert marker is not None and marker.report_id == "DR-2026-1210-01"
+    assert not plane.list_comments(issue.id)
+
+    pending = agent.store.list_reviews(status="pending")
+    assert len(pending) == 1
+    assert pending[0].id == outcome.review_id
+    assert pending[0].plane_issue_id == outcome.plane_issue_id
+
+
+def test_rerun_same_report_is_idempotent(settings):
+    agent = ReportAgent(settings)
+    first = agent.run(source=EXAMPLES / "single_defect.json")
+    second = agent.run(source=EXAMPLES / "single_defect.json")
+
+    assert second.counts["already_recorded"] == 1
+    assert second.counts["created"] == 0
+    assert second.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
+    assert len(agent.plane.list_issues()) == 1
+    assert not agent.plane.list_comments(first.outcomes[0].plane_issue_id)
+    assert len(agent.store.list_reviews()) == 1
+
+
+def test_summary_markdown_creates_one_ticket_per_defect(settings):
+    agent = ReportAgent(settings)
+    result = agent.run(source=EXAMPLES / "summary_report.md")
+
+    assert result.report_type == "test_summary"
+    assert result.report_id == "TR-2026-12-28"
+    assert result.input_mode == "text"
+    assert result.counts["total"] == 3
+    assert result.counts["created"] == 3
+    issues = agent.plane.list_issues()
+    assert [issue.identifier for issue in issues] == ["TST-1", "TST-2", "TST-3"]
+    assert [issue.priority for issue in issues] == ["high", "medium", "medium"]
+    assert len(agent.store.list_reviews(status="pending")) == 3
+
+
+def test_followup_report_comments_duplicate_and_creates_new(settings):
+    agent = ReportAgent(settings)
+    agent.run(source=EXAMPLES / "summary_report.md")
+    followup = agent.run(source=EXAMPLES / "followup_report.md")
+
+    assert followup.outcomes[0].action == "duplicate_commented"
+    assert followup.outcomes[0].plane_issue_identifier == "TST-1"
+    assert followup.outcomes[1].action == "created"
+    assert followup.outcomes[1].plane_issue_identifier == "TST-4"
+    assert len(agent.plane.list_issues()) == 4
+    assert len(agent.store.list_reviews()) == 4
+
+    comments = agent.plane.list_comments(followup.outcomes[0].plane_issue_id)
+    assert len(comments) == 1
+    assert "TR-2026-12-29" in comments[0].comment_html
+    assert "report-agent-comment:" in comments[0].comment_html
+
+    rerun = agent.run(source=EXAMPLES / "followup_report.md")
+    assert rerun.counts["already_recorded"] == 2
+    assert rerun.counts["duplicate_commented"] == 0
+    assert len(agent.plane.list_comments(followup.outcomes[0].plane_issue_id)) == 1
+
+
+def test_near_duplicate_title_matches_existing_ticket(settings):
+    agent = ReportAgent(settings)
+    first = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-A",
+            "defect": {
+                "title": "GPU reload fails with VCN IB self-test timeout",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            },
+        }
+    )
+    assert first.outcomes[0].action == "created"
+
+    second = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-B",
+            "defect": {
+                "title": "GPU reload fails with VCN self-test timeout",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            },
+        }
+    )
+    assert second.outcomes[0].action == "duplicate_commented"
+    assert second.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
+    assert len(agent.plane.list_issues()) == 1
+
+
+def test_different_environment_is_not_merged(settings):
+    agent = ReportAgent(settings)
+    first = agent.run(
+        payload={
+            "report_id": "R-1",
+            "title": "Display flickers during resume",
+            "component": "Display",
+            "platform": "Navi48-01",
+        }
+    )
+    second = agent.run(
+        payload={
+            "report_id": "R-2",
+            "title": "Display flickers during resume",
+            "component": "Display",
+            "platform": "Navi48-09",
+        }
+    )
+    assert first.outcomes[0].action == "created"
+    assert second.outcomes[0].action == "created"
+    assert len(agent.plane.list_issues()) == 2
+
+
+def test_legacy_input_creates_ticket(settings):
+    agent = ReportAgent(settings)
+    result = agent.run(source=EXAMPLES / "legacy_report_agent_input.json")
+    assert result.input_mode == "legacy_json"
+    assert result.counts["created"] == 1
+    issue = agent.plane.list_issues()[0]
+    assert issue.name == "[Navi48] Navi48-14 No displays connected in CI testing"
+    assert "external" in issue.label_names
+    assert "hardware" in issue.label_names
+    assert issue.state_name == "Backlog"
+
+
+def test_one_failing_defect_does_not_abort_run(settings):
+    agent = ReportAgent(settings)
+    agent.tools["create_defect_ticket"] = _BoomTool()
+    result = agent.run(source=EXAMPLES / "summary_report.md")
+    assert result.counts["failed"] == 3
+    assert result.counts["created"] == 0
+    assert all(outcome.action == "failed" and "plane unavailable" in outcome.error for outcome in result.outcomes)
+    stored = agent.store.get_run(result.run_id)
+    assert stored is not None and stored.counts["failed"] == 3

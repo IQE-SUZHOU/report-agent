@@ -1,0 +1,31 @@
+{
+  "schema_version": "defect-report/1.0",
+  "report_type": "single",
+  "report_id": "DR-2026-1210-01",
+  "source": "manual-qa",
+  "reporter": "qa.li",
+  "defect": {
+    "title": "GPU reset fails with SMU timeout on Navi48-14",
+    "description": "Running `amd-smi reset` on Navi48-14 hangs and the driver reports an SMU timeout. Reproducible on every attempt after the first suspend/resume cycle.",
+    "severity": "P1",
+    "component": "GPU / SMU",
+    "platform": "Navi48-14",
+    "environment": "Ubuntu 24.04, kernel 6.8.0-45-generic, ROCm 6.3",
+    "test_tool": "IGT",
+    "testcase": "igt@amdgpu/reset",
+    "steps_to_reproduce": [
+      "Boot Navi48-14 with default BIOS settings",
+      "Run one suspend/resume cycle",
+      "Execute `amd-smi reset -d 0`",
+      "Watch dmesg for SMU timeout messages"
+    ],
+    "expected": "GPU reset completes within 10 seconds and the device is usable again",
+    "actual": "Reset times out after 10 seconds; dmesg shows `amdgpu: SMU response timed out`",
+    "evidence": [
+      "dmesg: [ 612.331] amdgpu 0000:03:00.0: SMU response timed out",
+      "Jarvis report #512840"
+    ],
+    "labels": ["smu", "gpu-reset"],
+    "source_ref": "RSL-41902"
+  }
+}

@@ -1,0 +1,9 @@
+[tool.uv.workspace]
+members = ["harness/langchain", "tools/ticket-adapter"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["harness/langchain/tests", "tools/ticket-adapter/tests"]
+addopts = "-q"

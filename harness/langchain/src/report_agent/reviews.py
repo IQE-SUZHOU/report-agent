@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import re
+
+from pydantic import BaseModel
+
+from .models import Defect, Priority, ReviewItem, utcnow_iso
+from ticket_adapter import PlaneClient, build_client
+from .render import build_description_html, build_review_comment_html
+from .settings import Settings
+from .store import Store
+from .tools import build_plane_tools
+
+
+class ReviewError(RuntimeError):
+    pass
+
+
+class ReviewNotFound(ReviewError):
+    pass
+
+
+class ReviewStateError(ReviewError):
+    pass
+
+
+class ReviewEdits(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    priority: Priority | None = None
+
+    def empty(self) -> bool:
+        return self.title is None and self.description is None and self.priority is None
+
+
+class ReviewService:
+    """Post-filing, asynchronous human review. Never called from the automated filing path."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        plane: PlaneClient | None = None,
+        store: Store | None = None,
+    ) -> None:
+        self.settings = settings
+        self.plane = plane or build_client(settings)
+        self.store = store or Store(settings.db_path)
+        self.tools = build_plane_tools(self.plane, settings)
+
+    def list(self, status: str | None = None) -> list[ReviewItem]:
+        return self.store.list_reviews(status=status)
+
+    def get(self, review_id: str) -> ReviewItem:
+        item = self.store.get_review(review_id)
+        if item is None:
+            raise ReviewNotFound(f"review {review_id} not found")
+        return item
+
+    def _require_pending(self, review_id: str) -> ReviewItem:
+        item = self.get(review_id)
+        if item.status != "pending":
+            raise ReviewStateError(f"review {review_id} is already {item.status}")
+        return item
+
+    def _apply_edits(self, review: ReviewItem, edits: ReviewEdits) -> list[str]:
+        snapshot = dict(review.snapshot)
+        defect_data = dict(snapshot.get("defect") or {})
+        changes: dict = {}
+        changed: list[str] = []
+
+        if edits.title is not None:
+            title = re.sub(r"\s+", " ", edits.title).strip()
+            if not title:
+                raise ReviewError("title must not be empty")
+            changes["name"] = title
+            defect_data["title"] = title
+            changed.append("title")
+        if edits.description is not None:
+            defect_data["description"] = edits.description.strip()
+            changed.append("description")
+        if edits.priority is not None:
+            changes["priority"] = edits.priority
+            defect_data["priority"] = edits.priority
+            changed.append("priority")
+
+        if not changes and "description" not in changed:
+            return changed
+
+        defect = Defect.model_validate(defect_data)
+        if "description" in changed:
+            changes["description_html"] = build_description_html(
+                defect,
+                report_id=snapshot.get("report_id", ""),
+                report_type=snapshot.get("report_type", "single_defect"),
+                source=snapshot.get("source"),
+            )
+        self.tools["update_defect_ticket"].invoke({"issue_id": review.plane_issue_id, **changes})
+        snapshot["defect"] = defect.model_dump()
+        self.store.update_review(review.id, snapshot=snapshot, title=defect.title)
+        return changed
+
+    def edit(self, review_id: str, edits: ReviewEdits, *, reviewer: str | None = None) -> ReviewItem:
+        review = self._require_pending(review_id)
+        if edits.empty():
+            raise ReviewError("no fields to edit: provide title, description or priority")
+        changed = self._apply_edits(review, edits)
+        self.plane.add_comment(
+            review.plane_issue_id,
+            build_review_comment_html("edited", reviewer, f"fields updated: {', '.join(changed)}"),
+        )
+        return self.get(review_id)
+
+    def approve(
+        self,
+        review_id: str,
+        *,
+        reviewer: str | None = None,
+        note: str | None = None,
+        edits: ReviewEdits | None = None,
+    ) -> ReviewItem:
+        review = self._require_pending(review_id)
+        if edits is not None and not edits.empty():
+            self._apply_edits(review, edits)
+        self.tools["update_defect_ticket"].invoke(
+            {
+                "issue_id": review.plane_issue_id,
+                "add_labels": [self.settings.review_approved_label],
+                "remove_labels": [self.settings.review_pending_label],
+            }
+        )
+        self.plane.add_comment(
+            review.plane_issue_id, build_review_comment_html("approved", reviewer, note)
+        )
+        updated = self.store.update_review(
+            review.id, status="approved", reviewer=reviewer, note=note, decided_at=utcnow_iso()
+        )
+        assert updated is not None
+        return updated
+
+    def reject(
+        self,
+        review_id: str,
+        *,
+        reviewer: str | None = None,
+        note: str | None = None,
+    ) -> ReviewItem:
+        review = self._require_pending(review_id)
+        state_id, _ = self.plane.resolve_state(group="cancelled")
+        self.tools["update_defect_ticket"].invoke(
+            {
+                "issue_id": review.plane_issue_id,
+                "state_id": state_id,
+                "add_labels": [self.settings.review_rejected_label],
+                "remove_labels": [self.settings.review_pending_label],
+            }
+        )
+        self.plane.add_comment(
+            review.plane_issue_id, build_review_comment_html("rejected", reviewer, note)
+        )
+        updated = self.store.update_review(
+            review.id, status="rejected", reviewer=reviewer, note=note, decided_at=utcnow_iso()
+        )
+        assert updated is not None
+        return updated

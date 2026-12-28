@@ -1,0 +1,828 @@
+{
+  "schema_version": "report-agent-input/1.0",
+  "report_input_id": "RI-20260414-RSL36586",
+  "case_id": "RSL-36586",
+  "generated_at": "2026-12-07T10:00:00+08:00",
+  "provenance": {
+    "golden_dataset_file": "golden_dataset/HW-RSL 36586 | IPKVM loose connector causing no display output in CI.md",
+    "case_schema_version": "0.6",
+    "derived_fields": [
+      "pipeline_run.pipeline_run_id",
+      "pipeline_run.* timestamps",
+      "stages.*.started_at / finished_at / duration_sec / confidence",
+      "final_disposition.timing / report_hints"
+    ],
+    "note": "Failure signals, engineer comments, ticket status and evidence E1-E5 come from the golden dataset; pipeline timeline, confidence scores and report hints are synthesized fields."
+  },
+  "pipeline_run": {
+    "pipeline_id": "IQE-VALIDATION",
+    "pipeline_run_id": "PIPE-20260414-0004",
+    "trigger": "jenkins_failure",
+    "started_at": "2026-04-14T02:00:10Z",
+    "finished_at": "2026-04-14T06:45:00Z",
+    "status": "completed",
+    "final_route": "external",
+    "qa_gates": {
+      "qa_gate_1_triage_approved": true,
+      "qa_gate_2_fix_approved": null,
+      "qa_gate_3_ticket_approved": true
+    },
+    "agents_executed": [
+      "monitor_agent",
+      "triage_agent",
+      "triage_reviewer_agent",
+      "repro_verification_agent",
+      "regression_check_agent",
+      "regression_agent",
+      "ticketing_agent",
+      "ticket_reviewer_agent"
+    ]
+  },
+  "case_snapshot": {
+    "ticket_id": "36586",
+    "title": "[Navi48] Navi48-14 No displays connected in CI testing",
+    "ticket_status": "Done",
+    "ticket_system": "Azure DevOps",
+    "platform": "Navi48-14",
+    "os": null,
+    "kernel": null,
+    "driver": null,
+    "test_tool": null,
+    "ci_run": null,
+    "job_result": null,
+    "testcase": null,
+    "testcase_result": null,
+    "failure_category": "hardware",
+    "severity": "P2"
+  },
+  "stages": [
+    {
+      "stage_id": "1",
+      "stage_name": "Monitor",
+      "agent": "monitor_agent",
+      "branch": "common",
+      "status": "partial",
+      "started_at": "2026-04-14T02:00:10Z",
+      "finished_at": "2026-04-14T02:02:00Z",
+      "duration_sec": 110,
+      "consumed": {
+        "upstream_stages": [],
+        "refs": [
+          "jarvis.report.482988"
+        ],
+        "evidence_ids": []
+      },
+      "produced_refs": [
+        "monitor.job",
+        "monitor.failure_signature",
+        "monitor.artifact_availability",
+        "monitor.missing_fields"
+      ],
+      "payload": {
+        "monitor_source": {
+          "ci_system": "Jenkins / Jarvis",
+          "jarvis_report": "482988",
+          "run_id": null,
+          "job": "Navi48-14 CI testing"
+        },
+        "observed_result": "No displays connected",
+        "failing_testcases": [],
+        "detected_signatures": [
+          {
+            "signature_id": "SIG-36586-A",
+            "severity": "ERROR",
+            "text": "No displays connected",
+            "count": 1
+          }
+        ],
+        "environment": {
+          "platform": "Navi48",
+          "node": "Navi48-14",
+          "os": null,
+          "kernel": null,
+          "driver": null,
+          "test_tool": null
+        },
+        "artifact_availability": {
+          "jarvis_report_body": "not_retrievable",
+          "jenkins_console": "HTTP 404 (#96398)",
+          "artifactory_archive": "contains IGT reset/basic results; no comparable display testcase results were found",
+          "monitor_snapshot": "not_provided"
+        },
+        "missing_fields": [
+          "original build number",
+          "job status",
+          "testcase name",
+          "testcase result"
+        ],
+        "anomaly_assessment": {
+          "is_new_signature": true,
+          "priority": "P2",
+          "impact": "CI test node reports no displays connected; related display validation is blocked",
+          "confidence": 0.6
+        }
+      },
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E5"
+      ],
+      "confidence": 0.6
+    },
+    {
+      "stage_id": "2",
+      "stage_name": "Triage",
+      "agent": "triage_agent",
+      "branch": "common",
+      "status": "success",
+      "started_at": "2026-04-14T02:02:10Z",
+      "finished_at": "2026-04-14T02:10:00Z",
+      "duration_sec": 470,
+      "consumed": {
+        "upstream_stages": [
+          "1"
+        ],
+        "refs": [
+          "monitor.job",
+          "monitor.failure_signature",
+          "monitor.artifact_availability",
+          "monitor.missing_fields"
+        ],
+        "evidence_ids": [
+          "E1",
+          "E2"
+        ]
+      },
+      "produced_refs": [
+        "triage.classification",
+        "triage.root_cause",
+        "triage.key_context",
+        "triage.route_recommendation"
+      ],
+      "payload": {
+        "classification": {
+          "type_path": [
+            "hardware",
+            "infrastructure",
+            "display_link"
+          ],
+          "internal": false,
+          "category": "hardware",
+          "component": "physical display link from GPU output to IPKVM (candidate)"
+        },
+        "root_cause": {
+          "status": "suspected",
+          "summary": "CI reports No displays connected; check the cable/port between GPU output and IPKVM first, and whether the system enumerates a display connection.",
+          "detail": "The initial ticket only records the display connection anomaly and lacks the run number, testcase name and original report body; logs cannot tell whether this is an external link, system enumeration or detection pipeline issue.",
+          "stage": "display connection detection; exact pipeline step to be confirmed",
+          "evidence_ids": [
+            "E1",
+            "E2"
+          ]
+        },
+        "key_context": [
+          "Jarvis report 482988 body is not retrievable",
+          "original build number, job status, testcase name and result left empty",
+          "physical connection state can be inspected on the same node"
+        ],
+        "route_recommendation": {
+          "route": "external",
+          "reason": "No display output points to the physical display link and test environment first; this is an external hardware/infrastructure issue.",
+          "qa_gate_1_candidate": true
+        },
+        "confidence": 0.55
+      },
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ],
+      "confidence": 0.55
+    },
+    {
+      "stage_id": "3",
+      "stage_name": "Triage Reviewer",
+      "agent": "triage_reviewer_agent",
+      "branch": "common",
+      "status": "success",
+      "started_at": "2026-04-14T02:10:10Z",
+      "finished_at": "2026-04-14T02:13:00Z",
+      "duration_sec": 170,
+      "consumed": {
+        "upstream_stages": [
+          "2"
+        ],
+        "refs": [
+          "triage.classification",
+          "triage.root_cause",
+          "triage.route_recommendation"
+        ],
+        "evidence_ids": [
+          "E1",
+          "E2"
+        ]
+      },
+      "produced_refs": [
+        "reviewer.qa_gate_1_decision",
+        "reviewer.triage_checks",
+        "reviewer.conditions"
+      ],
+      "payload": {
+        "qa_gate": "qa_gate_1",
+        "decision": "approved",
+        "checks": [
+          {
+            "item": "classification",
+            "result": "pass",
+            "note": "No displays connected is an environment/hardware signal; the external route is reasonable."
+          },
+          {
+            "item": "root_cause",
+            "result": "pass_with_gap",
+            "note": "Only a physical link candidate can be proposed; on-site connection state verification is required."
+          },
+          {
+            "item": "evidence",
+            "result": "insufficient",
+            "note": "Original run and report body are missing; the first-version signal is the only evidence."
+          }
+        ],
+        "misroute_risk": "medium",
+        "conditions": [
+          "Check the physical link first to avoid attributing the issue to software",
+          "Record connection state before and after inspection and rerun the original verification item"
+        ],
+        "confidence": 0.7
+      },
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ],
+      "confidence": 0.7
+    },
+    {
+      "stage_id": "4b",
+      "stage_name": "Reproduction & Verification",
+      "agent": "repro_verification_agent",
+      "branch": "external",
+      "status": "success",
+      "started_at": "2026-04-14T02:20:00Z",
+      "finished_at": "2026-04-14T05:30:00Z",
+      "duration_sec": 11400,
+      "consumed": {
+        "upstream_stages": [
+          "3"
+        ],
+        "refs": [
+          "reviewer.qa_gate_1_decision",
+          "triage.root_cause",
+          "reviewer.conditions"
+        ],
+        "evidence_ids": [
+          "E1",
+          "E3"
+        ]
+      },
+      "produced_refs": [
+        "repro.reproduction",
+        "repro.verification_result",
+        "repro.conclusion"
+      ],
+      "payload": {
+        "reproduction": {
+          "original_failure_confirmed": true,
+          "method": "On-site inspection of the GPU->IPKVM physical connection and display enumeration state on Navi48-14.",
+          "finding": "The loose IPKVM port caused no video output.",
+          "action": "Re-plug the IPKVM connector.",
+          "result": "The issue was resolved after re-plugging and the display recovered.",
+          "evidence_ids": [
+            "E3"
+          ]
+        },
+        "verification": {
+          "status": "partially_verified",
+          "checks": [
+            {
+              "check": "field inspection",
+              "result": "pass"
+            },
+            {
+              "check": "re-plug connector",
+              "result": "pass"
+            },
+            {
+              "check": "same testcase rerun",
+              "result": "not_independently_verified"
+            },
+            {
+              "check": "build final state",
+              "result": "not_independently_verified"
+            }
+          ],
+          "attached_run": "Jenkins #96398",
+          "console_availability": "HTTP 404",
+          "missing": [
+            "Jenkins #96398 consoleText",
+            "display testcase results comparable to the original failure",
+            "independent retest record"
+          ]
+        },
+        "conclusion": "resolved_by_physical_action; independent_retest_missing",
+        "confidence": 0.8
+      },
+      "evidence_ids": [
+        "E1",
+        "E3",
+        "E5"
+      ],
+      "confidence": 0.8
+    },
+    {
+      "stage_id": "5b",
+      "stage_name": "Regression Check",
+      "agent": "regression_check_agent",
+      "branch": "external",
+      "status": "success",
+      "started_at": "2026-04-14T05:35:00Z",
+      "finished_at": "2026-04-14T05:50:00Z",
+      "duration_sec": 900,
+      "consumed": {
+        "upstream_stages": [
+          "4b"
+        ],
+        "refs": [
+          "repro.reproduction",
+          "repro.conclusion"
+        ],
+        "evidence_ids": [
+          "E3",
+          "E5"
+        ]
+      },
+      "produced_refs": [
+        "regression_check.baseline",
+        "regression_check.matrix",
+        "regression_check.verdict"
+      ],
+      "payload": {
+        "baseline": {
+          "environment": "Navi48-14 CI node",
+          "result": "No baseline run supplied"
+        },
+        "comparison_matrix": [
+          {
+            "condition": "before re-plug",
+            "result": "No displays connected"
+          },
+          {
+            "condition": "after re-plug",
+            "result": "display restored"
+          }
+        ],
+        "same_signature_across_builds": false,
+        "introduced_between": null,
+        "verdict": "no_regression_signal; single hardware incident",
+        "caveat": "No historical run data; cross-build comparison is not possible.",
+        "evidence_ids": [
+          "E3",
+          "E5"
+        ]
+      },
+      "evidence_ids": [
+        "E3",
+        "E5"
+      ],
+      "confidence": 0.75
+    },
+    {
+      "stage_id": "6c",
+      "stage_name": "Regression Agent",
+      "agent": "regression_agent",
+      "branch": "external",
+      "status": "success",
+      "started_at": "2026-04-14T05:55:00Z",
+      "finished_at": "2026-04-14T06:05:00Z",
+      "duration_sec": 600,
+      "consumed": {
+        "upstream_stages": [
+          "5b"
+        ],
+        "refs": [
+          "regression_check.verdict",
+          "regression_check.matrix"
+        ],
+        "evidence_ids": [
+          "E3"
+        ]
+      },
+      "produced_refs": [
+        "regression.verdict",
+        "regression.boundary",
+        "regression.rationale"
+      ],
+      "payload": {
+        "is_regression": false,
+        "regression_type": "hardware_connectivity_incident",
+        "introduced_between": null,
+        "confidence": 0.85,
+        "rationale": "Single physical connection incident, recovered after re-plugging; no cross-build or cross-version regression evidence.",
+        "recommended_followup": [
+          "Add IPKVM connection state to node inspection",
+          "Keep display link state records before and after inspection"
+        ],
+        "evidence_ids": [
+          "E3"
+        ]
+      },
+      "evidence_ids": [
+        "E3"
+      ],
+      "confidence": 0.85
+    },
+    {
+      "stage_id": "7b",
+      "stage_name": "Ticketing",
+      "agent": "ticketing_agent",
+      "branch": "external",
+      "status": "success",
+      "started_at": "2026-04-14T06:10:00Z",
+      "finished_at": "2026-04-14T06:25:00Z",
+      "duration_sec": 900,
+      "consumed": {
+        "upstream_stages": [
+          "4b",
+          "6c"
+        ],
+        "refs": [
+          "repro.reproduction",
+          "regression.verdict",
+          "regression.rationale"
+        ],
+        "evidence_ids": [
+          "E3",
+          "E4",
+          "E5"
+        ]
+      },
+      "produced_refs": [
+        "ticket.record",
+        "ticket.links",
+        "ticket.dedup"
+      ],
+      "payload": {
+        "action": "close_existing_ticket",
+        "ticket": {
+          "system": "Azure DevOps",
+          "id": "36586",
+          "title": "[Navi48] Navi48-14 No displays connected in CI testing",
+          "status": "Done",
+          "closed_at": "2026-04-14T06:01:03.21Z",
+          "area": "Linux / RSL and NOI",
+          "sprint": "2026.04",
+          "labels": [
+            "Navi48-14",
+            "IPKVM",
+            "display",
+            "hardware"
+          ]
+        },
+        "resolution": {
+          "classification": [
+            "hardware"
+          ],
+          "cause": "The loose IPKVM port caused no video output.",
+          "action": "Re-plug the IPKVM connector.",
+          "verification": "Engineer comment confirms recovery and references Jenkins #96398."
+        },
+        "links": [
+          "Jarvis #482988",
+          "Jenkins #96398",
+          "2026-04-14 comment 11539220"
+        ],
+        "dedup": {
+          "existing_same_signature": false,
+          "note": "No duplicate ticket with the same signature on the same node"
+        },
+        "evidence_ids": [
+          "E3",
+          "E4",
+          "E5"
+        ]
+      },
+      "evidence_ids": [
+        "E3",
+        "E4",
+        "E5"
+      ],
+      "confidence": 0.9
+    },
+    {
+      "stage_id": "8b",
+      "stage_name": "Ticket Quality Reviewer",
+      "agent": "ticket_reviewer_agent",
+      "branch": "external",
+      "status": "success",
+      "started_at": "2026-04-14T06:30:00Z",
+      "finished_at": "2026-04-14T06:45:00Z",
+      "duration_sec": 900,
+      "consumed": {
+        "upstream_stages": [
+          "7b"
+        ],
+        "refs": [
+          "ticket.record",
+          "ticket.links",
+          "ticket.dedup"
+        ],
+        "evidence_ids": [
+          "E3",
+          "E4",
+          "E5"
+        ]
+      },
+      "produced_refs": [
+        "ticket_review.qa_gate_3_decision",
+        "ticket_review.checks",
+        "ticket_review.conditions"
+      ],
+      "payload": {
+        "qa_gate": "qa_gate_3",
+        "decision": "approved",
+        "approved": true,
+        "checks": [
+          {
+            "item": "cause_and_action",
+            "result": "pass",
+            "note": "Cause, action and recovery are all supported by engineer comments."
+          },
+          {
+            "item": "evidence_links",
+            "result": "pass_with_gap",
+            "note": "Jenkins #96398 attached, but consoleText returns HTTP 404 and display testcase results are not comparable."
+          },
+          {
+            "item": "classification",
+            "result": "pass",
+            "note": "Hardware issue localized to the IPKVM physical connection."
+          },
+          {
+            "item": "closure_state",
+            "result": "pass",
+            "note": "Azure rev 7 is Done; ClosedDate is fully recorded."
+          }
+        ],
+        "conditions": [
+          "Add IPKVM connection inspection to node inspection going forward",
+          "If it recurs, keep display state before/after inspection and raw logs"
+        ],
+        "quality_score": 0.85,
+        "confidence": 0.9
+      },
+      "evidence_ids": [
+        "E3",
+        "E4",
+        "E5"
+      ],
+      "confidence": 0.9
+    }
+  ],
+  "data_flow": {
+    "entry_stage": "1",
+    "terminal_consumer": "reporting_agent",
+    "edges": [
+      {
+        "edge_id": "H01",
+        "from": "ci_trigger",
+        "to": "1",
+        "refs": [
+          "jarvis.report.482988"
+        ],
+        "handoff": "Jarvis report points to a CI no-display anomaly; Monitor captures the first-version signal."
+      },
+      {
+        "edge_id": "H02",
+        "from": "1",
+        "to": "2",
+        "refs": [
+          "monitor.job",
+          "monitor.failure_signature",
+          "monitor.artifact_availability",
+          "monitor.missing_fields"
+        ],
+        "handoff": "Monitor submits the No displays connected signal and missing fields."
+      },
+      {
+        "edge_id": "H03",
+        "from": "2",
+        "to": "3",
+        "refs": [
+          "triage.classification",
+          "triage.root_cause",
+          "triage.route_recommendation"
+        ],
+        "handoff": "Triage proposes an external hardware/display link candidate."
+      },
+      {
+        "edge_id": "H04",
+        "from": "3",
+        "to": "4b",
+        "refs": [
+          "reviewer.qa_gate_1_decision",
+          "reviewer.conditions"
+        ],
+        "handoff": "QA Gate 1 approved with physical inspection conditions."
+      },
+      {
+        "edge_id": "H05",
+        "from": "4b",
+        "to": "5b",
+        "refs": [
+          "repro.reproduction",
+          "repro.verification_result",
+          "repro.conclusion"
+        ],
+        "handoff": "On-site check confirms the loose IPKVM connector and recovery after re-plugging."
+      },
+      {
+        "edge_id": "H06",
+        "from": "5b",
+        "to": "6c",
+        "refs": [
+          "regression_check.verdict",
+          "regression_check.matrix"
+        ],
+        "handoff": "Regression check finds no cross-build/cross-version regression signal."
+      },
+      {
+        "edge_id": "H07",
+        "from": "6c",
+        "to": "7b",
+        "refs": [
+          "regression.verdict",
+          "regression.rationale"
+        ],
+        "handoff": "Regression Agent classifies a single hardware connectivity event, not a regression."
+      },
+      {
+        "edge_id": "H08",
+        "from": "7b",
+        "to": "8b",
+        "refs": [
+          "ticket.record",
+          "ticket.links",
+          "ticket.dedup"
+        ],
+        "handoff": "Ticketing closes Azure 36586 with recovery evidence."
+      },
+      {
+        "edge_id": "H09",
+        "from": "8b",
+        "to": "reporting_agent",
+        "refs": [
+          "ticket_review.qa_gate_3_decision",
+          "ticket_review.checks"
+        ],
+        "handoff": "Ticket Reviewer passes the quality gate and hands off to report generation."
+      }
+    ],
+    "evidence_lineage": [
+      {
+        "evidence_id": "E1",
+        "produced_by": "1",
+        "consumed_by": [
+          "2",
+          "3"
+        ]
+      },
+      {
+        "evidence_id": "E2",
+        "produced_by": "1",
+        "consumed_by": [
+          "2",
+          "3"
+        ]
+      },
+      {
+        "evidence_id": "E3",
+        "produced_by": "4b",
+        "consumed_by": [
+          "5b",
+          "6c",
+          "7b",
+          "8b"
+        ]
+      },
+      {
+        "evidence_id": "E4",
+        "produced_by": "7b",
+        "consumed_by": [
+          "8b"
+        ]
+      },
+      {
+        "evidence_id": "E5",
+        "produced_by": "1",
+        "consumed_by": [
+          "4b",
+          "5b",
+          "7b",
+          "8b"
+        ]
+      }
+    ]
+  },
+  "evidence_registry": [
+    {
+      "id": "E1",
+      "source": "Azure Bug 36586 rev 1 · System.Title",
+      "excerpt_type": "ticket field original text",
+      "excerpt": "[Navi48] Navi48-14 No displays connected in CI testing",
+      "collected_by_stage": "1"
+    },
+    {
+      "id": "E2",
+      "source": "Azure Bug 36586 rev 1 · Microsoft.VSTS.TCM.ReproSteps",
+      "excerpt_type": "ticket source index",
+      "excerpt": "The initial ReproSteps point to Jarvis report 482988.",
+      "collected_by_stage": "1"
+    },
+    {
+      "id": "E3",
+      "source": "Azure Bug 36586 · 2026-04-14 comment 11539220",
+      "excerpt_type": "engineer comment original text and linked build",
+      "excerpt": "The loose IPKVM port caused no video output. The issue is resolved after re-plugging the connector. Linked Jenkins #96398.",
+      "collected_by_stage": "4b"
+    },
+    {
+      "id": "E4",
+      "source": "Azure Bug 36586 rev 7 · System.State / ClosedDate / AreaPath / IterationPath",
+      "excerpt_type": "ticket field summary",
+      "excerpt": "Done; 2026-04-14T06:01:03.21Z; Linux / RSL and NOI; Sprint 2026.04.",
+      "collected_by_stage": "7b"
+    },
+    {
+      "id": "E5",
+      "source": "2026-12-03 Jarvis, Jenkins and Artifactory recheck",
+      "excerpt_type": "evidence collection status summary",
+      "excerpt": "Jarvis #482988 body could not be retrieved. Jenkins #96398 consoleText returned HTTP 404. Its Artifactory archive contains IGT reset/basic results; no display testcase results comparable to the original no-display failure were found.",
+      "collected_by_stage": "1"
+    }
+  ],
+  "final_disposition": {
+    "route": "external",
+    "classification": {
+      "type_path": [
+        "hardware",
+        "infrastructure",
+        "display_link"
+      ],
+      "component": "IPKVM physical connection",
+      "internal": false
+    },
+    "root_cause_status": "confirmed",
+    "fix_status": "validated_with_caveat",
+    "verification_status": "partially_verified",
+    "ticket": {
+      "system": "Azure DevOps",
+      "id": "36586",
+      "status": "Done",
+      "linked_items": [
+        "Jarvis #482988",
+        "Jenkins #96398"
+      ]
+    },
+    "regression": {
+      "is_regression": false,
+      "introduced_between": null,
+      "confidence": 0.85
+    },
+    "timing": {
+      "detected_at": "2026-04-14T02:00:00Z",
+      "triaged_at": "2026-04-14T02:13:00Z",
+      "fix_candidate_at": "2026-04-14T05:30:00Z",
+      "verified_at": "2026-04-14T05:30:00Z",
+      "closed_at": "2026-04-14T06:01:03Z"
+    },
+    "residual_risks": [
+      "Display testcase results and final build state of Jenkins #96398 were not independently verified.",
+      "Loose IPKVM ports may recur; no node inspection mechanism exists."
+    ],
+    "open_items": [
+      "Add IPKVM/display link inspection to routine node inspection",
+      "Keep display state before/after inspection and raw run logs"
+    ],
+    "report_hints": {
+      "highlight": false,
+      "risk_level": "low",
+      "themes": [
+        "hardware-connectivity",
+        "ipkvm",
+        "display-link",
+        "ci-infrastructure"
+      ],
+      "knowledge_base_candidates": [
+        "CI 'No displays connected' -> check GPU->IPKVM physical connection first and record before/after state",
+        "On-site handling procedure for a loose IPKVM port causing no video output"
+      ]
+    }
+  }
+}

@@ -1,0 +1,255 @@
+{
+  "hardwareConfigs": {
+    "details": {
+      "bios": "",
+      "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+      "gpu": "",
+      "gpu_number": 1,
+      "mainboard": "",
+      "ram": "123 GiB"
+    },
+    "hash": "ubuntu-template",
+    "hostname": "ubuntu-template"
+  },
+  "softwareConfigs": {
+    "driver": {
+      "Linux": "",
+      "windows": ""
+    },
+    "platform": {
+      "kernel": "6.17.0-1032-oem",
+      "os_name": "linux",
+      "version": "Ubuntu 24.04.4 LTS",
+      "wsl_version": ""
+    }
+  },
+  "testMetadata": {
+    "id": "20261019081933",
+    "liqe-ai-benchmark_repository": {
+      "branch": "unknown",
+      "gitCommit": "unknown"
+    }
+  },
+  "test_results": [
+    {
+      "commands": {
+        "client_command": "vllm bench serve --model Qwen/Qwen3.5-9B --tokenizer /models/Qwen3.5-9B --backend openai-chat --endpoint /v1/chat/completions --dataset-name random-mm --random-input-len 512 --random-output-len 128 --random-mm-base-items-per-request 1 --random-mm-num-mm-items-range-ratio 0.0 --random-mm-limit-mm-per-prompt '{\"image\": 3, \"video\": 0}' --random-mm-bucket-config '{(256, 256, 1): 1.0}' --ignore-eos --seed 42 --max-concurrency 1 --num-prompts 100",
+        "server_command": "vllm serve /models/Qwen3.5-9B --served-model-name Qwen/Qwen3.5-9B --max_model_len 14410 --trust-remote-code --skip-mm-profiling --override-generation-config '{\"temperature\":1.0,\"top_p\":0.95,\"top_k\":64}' --no-enable-prefix-caching --gpu_memory_utilization 0.9 --tensor_parallel_size 1 --max-num-seqs 10"
+      },
+      "container_info": {
+        "image_name": "172.31.0.3:7777/library/rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0",
+        "kernel_version": "6.17.0-1032-oem",
+        "os_version": "Ubuntu 24.04.4 LTS"
+      },
+      "env_vars": {
+        "LIQE-TAG": null
+      },
+      "framework": "vllm",
+      "framework_mode": "bench-serve",
+      "index": 1,
+      "log_uri": "pytorch/results/qwen35_9b_serve_c1_20261019_073706",
+      "model_name": "Qwen/Qwen3.5-9B",
+      "parameters": {
+        "input-len": 512,
+        "maximum_request_concurrency": 1.0,
+        "output-len": 128
+      },
+      "performance_metrics": {
+        "maximum_request_concurrency": 1.0,
+        "median_itl_ms": 80.12,
+        "median_tpot_ms": 80.12,
+        "median_ttft_ms": 375.65,
+        "output_token_throughput_tok_s": 12.09
+      },
+      "resource_metrics": {
+        "gpu_count": 1,
+        "max_gpu_utilization": null,
+        "max_system_memory_usage": null,
+        "max_vram_usage": null,
+        "available_kv_cache_gib": 37.0,
+        "gpu_kv_cache_tokens": 1067269
+      },
+      "software_version": {
+        "cuda": "",
+        "python": "3.14.7",
+        "rocm": "",
+        "torch": "2.12.0+rocm10.0.0",
+        "transformers": "5.16.1",
+        "triton": "3.8.0+git4cff872c.rocm10.0.0",
+        "vllm": "0.27.1.dev5+gf46a9dfe2.d20260827.rocm100"
+      },
+      "status": "passed",
+      "suite_name": "vllm_bench-serve_image-text-to-text",
+      "task_type": "image-text-to-text",
+      "test_case_name": "Qwen/Qwen3.5-9B",
+      "test_date": "2026-10-19 07:57:53",
+      "extra": {
+        "num_prompts": 100,
+        "base_image": "172.31.0.3:7777/library/rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0",
+        "find_optimal_concurrency": false,
+        "optimal_concurrency_search": null,
+        "measurement_basis": "cold_prefix_cache",
+        "prefix_cache_hit_rate_percent": 0.0,
+        "hip_runtime_version": "7.15.26333",
+        "guidellm_version": null,
+        "aiter_version": "0.1.20.post1",
+        "aiter_available": true
+      }
+    },
+    {
+      "commands": {
+        "client_command": "vllm bench serve --model Qwen/Qwen3.5-9B --tokenizer /models/Qwen3.5-9B --backend openai-chat --endpoint /v1/chat/completions --dataset-name random-mm --random-input-len 512 --random-output-len 128 --random-mm-base-items-per-request 1 --random-mm-num-mm-items-range-ratio 0.0 --random-mm-limit-mm-per-prompt '{\"image\": 3, \"video\": 0}' --random-mm-bucket-config '{(256, 256, 1): 1.0}' --ignore-eos --seed 42 --max-concurrency 15 --num-prompts 150",
+        "server_command": "vllm serve /models/Qwen3.5-9B --served-model-name Qwen/Qwen3.5-9B --max_model_len 14410 --trust-remote-code --skip-mm-profiling --override-generation-config '{\"temperature\":1.0,\"top_p\":0.95,\"top_k\":64}' --no-enable-prefix-caching --gpu_memory_utilization 0.9 --tensor_parallel_size 1 --max-num-seqs 10"
+      },
+      "container_info": {
+        "image_name": "172.31.0.3:7777/library/rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0",
+        "kernel_version": "6.17.0-1032-oem",
+        "os_version": "Ubuntu 24.04.4 LTS"
+      },
+      "env_vars": {
+        "LIQE-TAG": null
+      },
+      "framework": "vllm",
+      "framework_mode": "bench-serve",
+      "index": 2,
+      "log_uri": "pytorch/results/qwen35_9b_optimal_concurrency_20261019_075755",
+      "model_name": "Qwen/Qwen3.5-9B",
+      "parameters": {
+        "input-len": 512,
+        "maximum_request_concurrency": 15.0,
+        "output-len": 128
+      },
+      "performance_metrics": {
+        "maximum_request_concurrency": 15.0,
+        "median_itl_ms": 102.85,
+        "median_tpot_ms": 113.32,
+        "median_ttft_ms": 6453.51,
+        "output_token_throughput_tok_s": 76.23
+      },
+      "resource_metrics": {
+        "gpu_count": 1,
+        "max_gpu_utilization": null,
+        "max_system_memory_usage": null,
+        "max_vram_usage": null,
+        "available_kv_cache_gib": 36.92,
+        "gpu_kv_cache_tokens": 1064945
+      },
+      "software_version": {
+        "cuda": "",
+        "python": "3.14.7",
+        "rocm": "",
+        "torch": "2.12.0+rocm10.0.0",
+        "transformers": "5.16.1",
+        "triton": "3.8.0+git4cff872c.rocm10.0.0",
+        "vllm": "0.27.1.dev5+gf46a9dfe2.d20260827.rocm100"
+      },
+      "status": "passed",
+      "suite_name": "vllm_bench-serve_image-text-to-text",
+      "task_type": "image-text-to-text",
+      "test_case_name": "Qwen/Qwen3.5-9B",
+      "test_date": "2026-10-19 08:19:22",
+      "extra": {
+        "num_prompts": 150,
+        "base_image": "172.31.0.3:7777/library/rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0",
+        "find_optimal_concurrency": true,
+        "optimal_concurrency_search": {
+          "definition": "maximum concurrency under TTFT SLO",
+          "ttft_threshold_ms": 1000.0,
+          "concurrency_range": [
+            1,
+            32
+          ],
+          "search_method": "binary search",
+          "probe_max_requests": 100,
+          "probe_max_seconds": 120,
+          "probe_workload": {
+            "tool": "guidellm",
+            "data": "synthetic_image",
+            "width": 256,
+            "height": 256,
+            "format": "png",
+            "images_per_request": 1,
+            "output_tokens": 128,
+            "seed": 42
+          },
+          "optimal_concurrency": 15,
+          "trials": [
+            {
+              "concurrency": 16,
+              "ok": true,
+              "elapsed_s": 128.31,
+              "median_ttft_ms": 12712.007999420166,
+              "median_itl_ms": 94.50830249335822,
+              "median_tpot_ms": 194.18641738593578,
+              "output_tokens_per_second": 96.0,
+              "requests_per_second": 0.7500000000000001,
+              "successful_requests": 90,
+              "errored_requests": 0,
+              "guidellm_json": "/automation-out/guidellm_c16.json"
+            },
+            {
+              "concurrency": 8,
+              "ok": true,
+              "elapsed_s": 127.92,
+              "median_ttft_ms": 551.2621402740479,
+              "median_itl_ms": 89.99443992855042,
+              "median_tpot_ms": 93.59465353190899,
+              "output_tokens_per_second": 85.33333333333334,
+              "requests_per_second": 0.6666666666666667,
+              "successful_requests": 80,
+              "errored_requests": 0,
+              "guidellm_json": "/automation-out/guidellm_c8.json"
+            },
+            {
+              "concurrency": 12,
+              "ok": true,
+              "elapsed_s": 128.03,
+              "median_ttft_ms": 474.8380184173584,
+              "median_itl_ms": 95.37422938609686,
+              "median_tpot_ms": 98.22944551706314,
+              "output_tokens_per_second": 95.99999999999999,
+              "requests_per_second": 0.75,
+              "successful_requests": 90,
+              "errored_requests": 0,
+              "guidellm_json": "/automation-out/guidellm_c12.json"
+            },
+            {
+              "concurrency": 14,
+              "ok": true,
+              "elapsed_s": 127.98,
+              "median_ttft_ms": 592.5092697143555,
+              "median_itl_ms": 94.67854650001826,
+              "median_tpot_ms": 98.35102781653404,
+              "output_tokens_per_second": 95.99999999999999,
+              "requests_per_second": 0.7499999999999999,
+              "successful_requests": 90,
+              "errored_requests": 0,
+              "guidellm_json": "/automation-out/guidellm_c14.json"
+            },
+            {
+              "concurrency": 15,
+              "ok": true,
+              "elapsed_s": 128.03,
+              "median_ttft_ms": 638.8819217681885,
+              "median_itl_ms": 94.66184969023456,
+              "median_tpot_ms": 98.91042672097683,
+              "output_tokens_per_second": 95.99999999999999,
+              "requests_per_second": 0.7499999999999998,
+              "successful_requests": 90,
+              "errored_requests": 0,
+              "guidellm_json": "/automation-out/guidellm_c15.json"
+            }
+          ],
+          "server_log": "/automation-out/server_search.log",
+          "elapsed_seconds": 640.3
+        },
+        "measurement_basis": "cold_prefix_cache",
+        "prefix_cache_hit_rate_percent": 0.0,
+        "hip_runtime_version": "7.15.26333",
+        "guidellm_version": "0.8.1",
+        "aiter_version": "0.1.20.post1",
+        "aiter_available": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+Defect Report: amdgpu ring timeout during suspend stress test
+
+Severity: P1
+Component: GPU / RLC
+Platform: Navi48-11
+Environment: Ubuntu 24.04, kernel 6.8.0-45, ROCm 6.3
+Testcase: igt@suspend_stress
+Test tool: IGT
+Labels: suspend, ring-timeout
+Reference: RSL-41742
+
+During a 100-cycle suspend/resume stress run the amdgpu ring times out on resume and the test aborts.
+
+Steps:
+- Boot Navi48-11 with default settings
+- Run `igt --run suspend_stress`
+- Observe the first resume after cycle 37
+
+Expected: All 100 suspend/resume cycles complete
+Actual: Ring timeout after resume at cycle 37; job aborts
+
+Evidence:
+- dmesg: amdgpu: ring gfx_0.0.0 timeout
+- Jenkins #96412
