@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -x .venv/bin/python ]; then
+HARNESS="harness/langchain/.venv/bin"
+if [ ! -x "$HARNESS/python" ]; then
   echo "run 'make bootstrap' first" >&2
   exit 1
 fi
@@ -14,8 +15,8 @@ export DB_PATH="${DB_PATH:-$PWD/data/demo.db}"
 export PLANE_MOCK_STORE="${PLANE_MOCK_STORE:-$PWD/data/demo_plane_mock.json}"
 rm -f "$DB_PATH" "$DB_PATH"-* "$PLANE_MOCK_STORE"
 
-RUN=".venv/bin/python -m report_agent"
-TA=".venv/bin/ticket-adapter"
+RUN="$HARNESS/python -m report_agent"
+TA="$HARNESS/ticket-adapter"
 
 echo "== 1) single defect (structured JSON) =="
 $RUN run examples/single_defect.json
@@ -30,11 +31,11 @@ echo "== 4) follow-up report -> duplicate comments + new ticket =="
 $RUN run examples/followup_report.md
 echo
 echo "== 5) tickets via ticket-adapter CLI =="
-$TA issues list
+$TA tickets list
 echo
 echo "== 6) pending reviews =="
 $RUN reviews --status pending
-REVIEW_ID="$($RUN reviews --status pending --json | .venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
+REVIEW_ID="$($RUN reviews --status pending --json | "$HARNESS/python" -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
 echo
 echo "== 7) approve review $REVIEW_ID =="
 $RUN approve "$REVIEW_ID" --reviewer demo --note "looks good"

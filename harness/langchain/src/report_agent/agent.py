@@ -15,7 +15,7 @@ from .models import (
     RunResult,
     utcnow_iso,
 )
-from ticket_adapter import PlaneClient, PlaneIssue, build_client
+from ticket_adapter import Ticket, TicketBackend, build_backend
 from .render import (
     build_description_html,
     build_recurrence_comment_html,
@@ -24,24 +24,24 @@ from .render import (
 )
 from .settings import Settings
 from .store import Store
-from .tools import build_plane_tools
+from .tools import build_ticket_tools
 
 
 class ReportAgent:
-    """Turns single defect reports and test summaries into Plane tickets with dedupe and a non-blocking review queue."""
+    """Turns single defect reports and test summaries into defect tickets with dedupe and a non-blocking review queue."""
 
     def __init__(
         self,
         settings: Settings,
         *,
-        plane: PlaneClient | None = None,
+        backend: TicketBackend | None = None,
         store: Store | None = None,
     ) -> None:
         self.settings = settings
-        self.plane = plane or build_client(settings)
+        self.backend = backend or build_backend(settings)
         self.store = store or Store(settings.db_path)
         self.llm_mode = settings.resolved_llm_mode()
-        self.tools = build_plane_tools(self.plane, settings)
+        self.tools = build_ticket_tools(self.backend, settings)
         self._extraction_chain = None
 
     def run(self, source: str | None = None, *, text: str | None = None, payload: dict | None = None) -> RunResult:
@@ -121,18 +121,18 @@ class ReportAgent:
 
     # ---- filing ----
 
-    def _find_duplicate(self, defect: Defect) -> tuple[PlaneIssue, str] | None:
-        candidates: list[PlaneIssue] = []
+    def _find_duplicate(self, defect: Defect) -> tuple[Ticket, str] | None:
+        candidates: list[Ticket] = []
         seen: set[str] = set()
         link = self.store.find_latest_link(defect.fingerprint)
         if link and link.get("plane_issue_id"):
-            issue = self.plane.get_issue(link["plane_issue_id"])
+            issue = self.backend.get_ticket(link["plane_issue_id"])
             if issue is not None:
                 candidates.append(issue)
                 seen.add(issue.id)
         rows = self.tools["search_existing_tickets"].invoke({"query": defect.title})
         for row in rows:
-            issue = PlaneIssue.model_validate(row)
+            issue = Ticket.model_validate(row)
             if issue.id in seen:
                 continue
             candidates.append(issue)
@@ -151,9 +151,9 @@ class ReportAgent:
                 return self._existing_outcome(
                     index, defect, issue, "already_recorded", f"already filed by report {report.report_id} ({reason})"
                 )
-            comments = self.plane.list_comments(issue.id)
+            comments = self.backend.list_comments(issue.id)
             if any(
-                has_comment_marker(comment.comment_html, report.report_id, defect.fingerprint)
+                has_comment_marker(comment.body_html, report.report_id, defect.fingerprint)
                 for comment in comments
             ):
                 return self._existing_outcome(
@@ -162,9 +162,9 @@ class ReportAgent:
             comment_html = build_recurrence_comment_html(
                 defect, report_id=report.report_id, report_type=report.report_type, source=report.source
             )
-            self.tools["comment_on_ticket"].invoke({"issue_id": issue.id, "comment_html": comment_html})
+            self.tools["comment_on_ticket"].invoke({"ticket_id": issue.id, "comment_html": comment_html})
             return self._existing_outcome(
-                index, defect, issue, "duplicate_commented", f"matched {issue.identifier}: {reason}"
+                index, defect, issue, "duplicate_commented", f"matched {issue.key}: {reason}"
             )
 
         labels = clean_labels([self.settings.agent_label, self.settings.review_pending_label, *defect.labels])
@@ -173,10 +173,10 @@ class ReportAgent:
         )
         created = self.tools["create_defect_ticket"].invoke(
             {
-                "name": defect.title,
+                "title": defect.title,
                 "description_html": description_html,
                 "priority": defect.priority,
-                "label_names": labels,
+                "labels": labels,
             }
         )
         now = utcnow_iso()
@@ -185,7 +185,7 @@ class ReportAgent:
             run_id=run_id,
             defect_index=index,
             plane_issue_id=created["id"],
-            plane_issue_identifier=created.get("identifier"),
+            plane_issue_identifier=created.get("key"),
             plane_issue_url=created.get("url"),
             title=defect.title,
             snapshot={
@@ -205,7 +205,7 @@ class ReportAgent:
             fingerprint=defect.fingerprint,
             action="created",
             plane_issue_id=created["id"],
-            plane_issue_identifier=created.get("identifier"),
+            plane_issue_identifier=created.get("key"),
             plane_issue_url=created.get("url"),
             review_id=review.id,
             priority=defect.priority,
@@ -215,7 +215,7 @@ class ReportAgent:
 
     @staticmethod
     def _existing_outcome(
-        index: int, defect: Defect, issue: PlaneIssue, action: str, detail: str
+        index: int, defect: Defect, issue: Ticket, action: str, detail: str
     ) -> DefectOutcome:
         return DefectOutcome(
             index=index,
@@ -223,7 +223,7 @@ class ReportAgent:
             fingerprint=defect.fingerprint,
             action=action,  # type: ignore[arg-type]
             plane_issue_id=issue.id,
-            plane_issue_identifier=issue.identifier,
+            plane_issue_identifier=issue.key,
             plane_issue_url=issue.url,
             priority=defect.priority,
             severity=defect.severity,

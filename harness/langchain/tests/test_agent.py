@@ -1,13 +1,13 @@
 from report_agent.agent import ReportAgent
 from report_agent.render import parse_marker
-from ticket_adapter import build_client
+from ticket_adapter import build_backend
 
 from conftest import EXAMPLES
 
 
 class _BoomTool:
     def invoke(self, _args):
-        raise RuntimeError("plane unavailable")
+        raise RuntimeError("ticket backend unavailable")
 
 
 def test_single_json_creates_ticket_and_review(settings):
@@ -24,18 +24,18 @@ def test_single_json_creates_ticket_and_review(settings):
     assert outcome.plane_issue_identifier == "TST-1"
     assert outcome.review_id
 
-    plane = build_client(settings)
-    issues = plane.list_issues()
-    assert len(issues) == 1
-    issue = issues[0]
-    assert issue.name == "GPU reset fails with SMU timeout on Navi48-14"
-    assert issue.priority == "high"
-    assert issue.state_name == "Backlog"
-    assert set(issue.label_names) == {"report-agent", "needs-review", "smu", "gpu-reset"}
-    assert "<h3>Steps to Reproduce</h3>" in issue.description_html
-    marker = parse_marker(issue.description_html)
+    backend = build_backend(settings)
+    tickets = backend.list_tickets()
+    assert len(tickets) == 1
+    ticket = tickets[0]
+    assert ticket.title == "GPU reset fails with SMU timeout on Navi48-14"
+    assert ticket.priority == "high"
+    assert ticket.state == "Backlog"
+    assert set(ticket.labels) == {"report-agent", "needs-review", "smu", "gpu-reset"}
+    assert "<h3>Steps to Reproduce</h3>" in ticket.description_html
+    marker = parse_marker(ticket.description_html)
     assert marker is not None and marker.report_id == "DR-2026-1210-01"
-    assert not plane.list_comments(issue.id)
+    assert not backend.list_comments(ticket.id)
 
     pending = agent.store.list_reviews(status="pending")
     assert len(pending) == 1
@@ -51,8 +51,8 @@ def test_rerun_same_report_is_idempotent(settings):
     assert second.counts["already_recorded"] == 1
     assert second.counts["created"] == 0
     assert second.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
-    assert len(agent.plane.list_issues()) == 1
-    assert not agent.plane.list_comments(first.outcomes[0].plane_issue_id)
+    assert len(agent.backend.list_tickets()) == 1
+    assert not agent.backend.list_comments(first.outcomes[0].plane_issue_id)
     assert len(agent.store.list_reviews()) == 1
 
 
@@ -65,9 +65,9 @@ def test_summary_markdown_creates_one_ticket_per_defect(settings):
     assert result.input_mode == "text"
     assert result.counts["total"] == 3
     assert result.counts["created"] == 3
-    issues = agent.plane.list_issues()
-    assert [issue.identifier for issue in issues] == ["TST-1", "TST-2", "TST-3"]
-    assert [issue.priority for issue in issues] == ["high", "medium", "medium"]
+    tickets = agent.backend.list_tickets()
+    assert [ticket.key for ticket in tickets] == ["TST-1", "TST-2", "TST-3"]
+    assert [ticket.priority for ticket in tickets] == ["high", "medium", "medium"]
     assert len(agent.store.list_reviews(status="pending")) == 3
 
 
@@ -80,18 +80,18 @@ def test_followup_report_comments_duplicate_and_creates_new(settings):
     assert followup.outcomes[0].plane_issue_identifier == "TST-1"
     assert followup.outcomes[1].action == "created"
     assert followup.outcomes[1].plane_issue_identifier == "TST-4"
-    assert len(agent.plane.list_issues()) == 4
+    assert len(agent.backend.list_tickets()) == 4
     assert len(agent.store.list_reviews()) == 4
 
-    comments = agent.plane.list_comments(followup.outcomes[0].plane_issue_id)
+    comments = agent.backend.list_comments(followup.outcomes[0].plane_issue_id)
     assert len(comments) == 1
-    assert "TR-2026-12-29" in comments[0].comment_html
-    assert "report-agent-comment:" in comments[0].comment_html
+    assert "TR-2026-12-29" in comments[0].body_html
+    assert "report-agent-comment:" in comments[0].body_html
 
     rerun = agent.run(source=EXAMPLES / "followup_report.md")
     assert rerun.counts["already_recorded"] == 2
     assert rerun.counts["duplicate_commented"] == 0
-    assert len(agent.plane.list_comments(followup.outcomes[0].plane_issue_id)) == 1
+    assert len(agent.backend.list_comments(followup.outcomes[0].plane_issue_id)) == 1
 
 
 def test_near_duplicate_title_matches_existing_ticket(settings):
@@ -122,7 +122,7 @@ def test_near_duplicate_title_matches_existing_ticket(settings):
     )
     assert second.outcomes[0].action == "duplicate_commented"
     assert second.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
-    assert len(agent.plane.list_issues()) == 1
+    assert len(agent.backend.list_tickets()) == 1
 
 
 def test_different_environment_is_not_merged(settings):
@@ -145,7 +145,7 @@ def test_different_environment_is_not_merged(settings):
     )
     assert first.outcomes[0].action == "created"
     assert second.outcomes[0].action == "created"
-    assert len(agent.plane.list_issues()) == 2
+    assert len(agent.backend.list_tickets()) == 2
 
 
 def test_legacy_input_creates_ticket(settings):
@@ -153,11 +153,11 @@ def test_legacy_input_creates_ticket(settings):
     result = agent.run(source=EXAMPLES / "legacy_report_agent_input.json")
     assert result.input_mode == "legacy_json"
     assert result.counts["created"] == 1
-    issue = agent.plane.list_issues()[0]
-    assert issue.name == "[Navi48] Navi48-14 No displays connected in CI testing"
-    assert "external" in issue.label_names
-    assert "hardware" in issue.label_names
-    assert issue.state_name == "Backlog"
+    ticket = agent.backend.list_tickets()[0]
+    assert ticket.title == "[Navi48] Navi48-14 No displays connected in CI testing"
+    assert "external" in ticket.labels
+    assert "hardware" in ticket.labels
+    assert ticket.state == "Backlog"
 
 
 def test_one_failing_defect_does_not_abort_run(settings):
@@ -166,6 +166,6 @@ def test_one_failing_defect_does_not_abort_run(settings):
     result = agent.run(source=EXAMPLES / "summary_report.md")
     assert result.counts["failed"] == 3
     assert result.counts["created"] == 0
-    assert all(outcome.action == "failed" and "plane unavailable" in outcome.error for outcome in result.outcomes)
+    assert all(outcome.action == "failed" and "ticket backend unavailable" in outcome.error for outcome in result.outcomes)
     stored = agent.store.get_run(result.run_id)
     assert stored is not None and stored.counts["failed"] == 3

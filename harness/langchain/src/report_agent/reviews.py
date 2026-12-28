@@ -5,11 +5,11 @@ import re
 from pydantic import BaseModel
 
 from .models import Defect, Priority, ReviewItem, utcnow_iso
-from ticket_adapter import PlaneClient, build_client
+from ticket_adapter import TicketBackend, build_backend
 from .render import build_description_html, build_review_comment_html
 from .settings import Settings
 from .store import Store
-from .tools import build_plane_tools
+from .tools import build_ticket_tools
 
 
 class ReviewError(RuntimeError):
@@ -40,13 +40,13 @@ class ReviewService:
         self,
         settings: Settings,
         *,
-        plane: PlaneClient | None = None,
+        backend: TicketBackend | None = None,
         store: Store | None = None,
     ) -> None:
         self.settings = settings
-        self.plane = plane or build_client(settings)
+        self.backend = backend or build_backend(settings)
         self.store = store or Store(settings.db_path)
-        self.tools = build_plane_tools(self.plane, settings)
+        self.tools = build_ticket_tools(self.backend, settings)
 
     def list(self, status: str | None = None) -> list[ReviewItem]:
         return self.store.list_reviews(status=status)
@@ -73,7 +73,7 @@ class ReviewService:
             title = re.sub(r"\s+", " ", edits.title).strip()
             if not title:
                 raise ReviewError("title must not be empty")
-            changes["name"] = title
+            changes["title"] = title
             defect_data["title"] = title
             changed.append("title")
         if edits.description is not None:
@@ -95,7 +95,7 @@ class ReviewService:
                 report_type=snapshot.get("report_type", "single_defect"),
                 source=snapshot.get("source"),
             )
-        self.tools["update_defect_ticket"].invoke({"issue_id": review.plane_issue_id, **changes})
+        self.tools["update_defect_ticket"].invoke({"ticket_id": review.plane_issue_id, **changes})
         snapshot["defect"] = defect.model_dump()
         self.store.update_review(review.id, snapshot=snapshot, title=defect.title)
         return changed
@@ -105,7 +105,7 @@ class ReviewService:
         if edits.empty():
             raise ReviewError("no fields to edit: provide title, description or priority")
         changed = self._apply_edits(review, edits)
-        self.plane.add_comment(
+        self.backend.add_comment(
             review.plane_issue_id,
             build_review_comment_html("edited", reviewer, f"fields updated: {', '.join(changed)}"),
         )
@@ -124,12 +124,12 @@ class ReviewService:
             self._apply_edits(review, edits)
         self.tools["update_defect_ticket"].invoke(
             {
-                "issue_id": review.plane_issue_id,
+                "ticket_id": review.plane_issue_id,
                 "add_labels": [self.settings.review_approved_label],
                 "remove_labels": [self.settings.review_pending_label],
             }
         )
-        self.plane.add_comment(
+        self.backend.add_comment(
             review.plane_issue_id, build_review_comment_html("approved", reviewer, note)
         )
         updated = self.store.update_review(
@@ -146,16 +146,16 @@ class ReviewService:
         note: str | None = None,
     ) -> ReviewItem:
         review = self._require_pending(review_id)
-        state_id, _ = self.plane.resolve_state(group="cancelled")
+        cancelled = self.backend.resolve_state(group="cancelled")
         self.tools["update_defect_ticket"].invoke(
             {
-                "issue_id": review.plane_issue_id,
-                "state_id": state_id,
+                "ticket_id": review.plane_issue_id,
+                "state": cancelled.name,
                 "add_labels": [self.settings.review_rejected_label],
                 "remove_labels": [self.settings.review_pending_label],
             }
         )
-        self.plane.add_comment(
+        self.backend.add_comment(
             review.plane_issue_id, build_review_comment_html("rejected", reviewer, note)
         )
         updated = self.store.update_review(

@@ -5,12 +5,10 @@ import json
 import sys
 from pathlib import Path
 
-from .client import PlaneClient, build_client
-from .models import IssueCreate, IssueUpdate, PlaneError, PlaneIssue
+from .backend import TicketBackend, build_backend
+from .models import PRIORITIES, Ticket, TicketCreate, TicketError, TicketUpdate
 from .render import markdown_to_html
 from .settings import TicketAdapterSettings
-
-_PRIORITIES = ["urgent", "high", "medium", "low", "none"]
 
 
 def _print_json(data) -> None:
@@ -27,14 +25,14 @@ def _split_csv(value: str | None) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def _print_issue(issue: PlaneIssue) -> None:
-    labels = ",".join(issue.label_names)
+def _print_ticket(ticket: Ticket) -> None:
+    labels = ",".join(ticket.labels)
     print(
-        f"{issue.identifier}  [{issue.priority}]  ({issue.state_name or issue.state_id})  {issue.name}"
+        f"{ticket.key or ticket.id}  [{ticket.priority}]  ({ticket.state})  {ticket.title}"
         + (f"  labels={labels}" if labels else "")
     )
-    if issue.url:
-        print(f"  url: {issue.url}")
+    if ticket.url:
+        print(f"  url: {ticket.url}")
 
 
 def _description_html_from_args(args: argparse.Namespace) -> str | None:
@@ -49,96 +47,99 @@ def _description_html_from_args(args: argparse.Namespace) -> str | None:
     return None
 
 
-# ---- issues ----
+# ---- projects ----
 
 
-def _cmd_issues_list(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    issues = plane.list_issues()
+def _cmd_projects_list(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    projects = backend.list_projects()
     if args.json:
-        _print_json(issues)
+        _print_json(projects)
         return 0
-    for issue in issues:
-        _print_issue(issue)
-    if not issues:
+    for project in projects:
+        print(f"{project.id}  {project.key}  {project.name}")
+    if not projects:
+        print("no projects")
+    return 0
+
+
+# ---- tickets ----
+
+
+def _cmd_tickets_list(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    tickets = backend.list_tickets()
+    if args.json:
+        _print_json(tickets)
+        return 0
+    for ticket in tickets:
+        _print_ticket(ticket)
+    if not tickets:
         print("no tickets")
     return 0
 
 
-def _cmd_issues_get(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    issue = plane.get_issue(args.issue_id)
-    if issue is None:
-        print(f"error: issue {args.issue_id} not found", file=sys.stderr)
+def _cmd_tickets_get(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    ticket = backend.get_ticket(args.ticket_id)
+    if ticket is None:
+        print(f"error: ticket {args.ticket_id} not found", file=sys.stderr)
         return 2
     if args.json:
-        _print_json(issue)
+        _print_json(ticket)
     else:
-        _print_issue(issue)
-        if issue.description_html:
-            print(issue.description_html)
+        _print_ticket(ticket)
+        if ticket.description_html:
+            print(ticket.description_html)
     return 0
 
 
-def _cmd_issues_search(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    issues = plane.search_issues(args.query, limit=args.limit)
+def _cmd_tickets_search(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    tickets = backend.search_tickets(args.query, limit=args.limit)
     if args.json:
-        _print_json(issues)
+        _print_json(tickets)
         return 0
-    for issue in issues:
-        _print_issue(issue)
-    if not issues:
+    for ticket in tickets:
+        _print_ticket(ticket)
+    if not tickets:
         print("no matching tickets")
     return 0
 
 
-def _cmd_issues_create(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
+def _cmd_tickets_create(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
     title = (args.title or "").strip()
     if not title:
         raise ValueError("--title must not be empty")
     description_html = _description_html_from_args(args) or ""
-    labels = _split_csv(args.labels)
-    label_ids = [plane.ensure_labels(labels)[label] for label in labels] if labels else []
-    state_id = plane.resolve_state(name=args.state or settings.plane_default_state)[0]
-    issue = plane.create_issue(
-        IssueCreate(
-            name=title,
+    ticket = backend.create_ticket(
+        TicketCreate(
+            title=title,
             description_html=description_html,
             priority=args.priority,
-            label_ids=label_ids,
-            state_id=state_id,
+            labels=_split_csv(args.labels),
+            state=args.state or settings.ticket_default_state,
         )
     )
     if args.json:
-        _print_json(issue)
+        _print_json(ticket)
     else:
-        _print_issue(issue)
+        _print_ticket(ticket)
     return 0
 
 
-def _cmd_issues_update(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    description_html = _description_html_from_args(args)
-    add_labels = _split_csv(args.add_labels)
-    remove_labels = _split_csv(args.remove_labels)
-    add_ids = [plane.ensure_labels(add_labels)[label] for label in add_labels] if add_labels else []
-    remove_ids: list[str] = []
-    if remove_labels:
-        known = {name.casefold(): label_id for label_id, name in plane.label_names().items()}
-        remove_ids = [known[label.casefold()] for label in remove_labels if label.casefold() in known]
-    state_id = plane.resolve_state(name=args.state)[0] if args.state else None
-    update = IssueUpdate(
-        name=args.title,
-        description_html=description_html,
+def _cmd_tickets_update(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    update = TicketUpdate(
+        title=args.title,
+        description_html=_description_html_from_args(args),
         priority=args.priority,
-        state_id=state_id,
-        add_label_ids=add_ids,
-        remove_label_ids=remove_ids,
+        state=args.state,
+        add_labels=_split_csv(args.add_labels),
+        remove_labels=_split_csv(args.remove_labels),
     )
     if not update.has_changes():
         raise ValueError("nothing to update: provide at least one field option")
-    issue = plane.update_issue(args.issue_id, update)
+    ticket = backend.update_ticket(args.ticket_id, update)
     if args.json:
-        _print_json(issue)
+        _print_json(ticket)
     else:
-        _print_issue(issue)
+        _print_ticket(ticket)
     return 0
 
 
@@ -155,22 +156,22 @@ def _comment_html_from_args(args: argparse.Namespace) -> str:
     return args.html
 
 
-def _cmd_issues_comment(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    comment = plane.add_comment(args.issue_id, _comment_html_from_args(args))
+def _cmd_tickets_comment(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    comment = backend.add_comment(args.ticket_id, _comment_html_from_args(args))
     if args.json:
         _print_json(comment)
     else:
-        print(f"comment {comment.id} added to {args.issue_id}")
+        print(f"comment {comment.id} added to {args.ticket_id}")
     return 0
 
 
-def _cmd_issues_comments(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    comments = plane.list_comments(args.issue_id)
+def _cmd_tickets_comments(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    comments = backend.list_comments(args.ticket_id)
     if args.json:
         _print_json(comments)
         return 0
     for comment in comments:
-        print(f"{comment.id}  {comment.created_at}  {comment.comment_html}")
+        print(f"{comment.id}  {comment.created_at}  {comment.body_html}")
     if not comments:
         print("no comments")
     return 0
@@ -179,20 +180,20 @@ def _cmd_issues_comments(args: argparse.Namespace, plane: PlaneClient, settings:
 # ---- labels & states ----
 
 
-def _cmd_labels_list(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    names = plane.label_names()
+def _cmd_labels_list(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    labels = backend.list_labels()
     if args.json:
-        _print_json(names)
+        _print_json(labels)
         return 0
-    for label_id, name in sorted(names.items(), key=lambda pair: pair[1].casefold()):
-        print(f"{label_id}  {name}")
-    if not names:
+    for label in sorted(labels, key=lambda item: item.name.casefold()):
+        print(f"{label.id}  {label.name}")
+    if not labels:
         print("no labels")
     return 0
 
 
-def _cmd_labels_ensure(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    mapping = plane.ensure_labels(args.names)
+def _cmd_labels_ensure(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    mapping = backend.ensure_labels(args.names)
     if args.json:
         _print_json(mapping)
         return 0
@@ -201,76 +202,84 @@ def _cmd_labels_ensure(args: argparse.Namespace, plane: PlaneClient, settings: T
     return 0
 
 
-def _cmd_states_list(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
-    states = plane.list_states()
+def _cmd_states_list(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
+    states = backend.list_states()
     if args.json:
         _print_json(states)
         return 0
     for state in states:
-        print(f"{state['id']}  {state['name']}  [{state['group']}]")
+        print(f"{state.id}  {state.name}  [{state.group}]")
     return 0
 
 
-def _cmd_states_resolve(args: argparse.Namespace, plane: PlaneClient, settings: TicketAdapterSettings) -> int:
+def _cmd_states_resolve(args: argparse.Namespace, backend: TicketBackend, settings: TicketAdapterSettings) -> int:
     if not args.name and not args.group:
         raise ValueError("provide --name or --group")
-    state_id, name = plane.resolve_state(name=args.name, group=args.group)
+    state = backend.resolve_state(name=args.name, group=args.group)
     if args.json:
-        _print_json({"id": state_id, "name": name})
+        _print_json(state)
     else:
-        print(f"{state_id}  {name}")
+        print(f"{state.id}  {state.name}  [{state.group}]")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ticket-adapter", description="Plane defect ticket adapter CLI")
+    parser = argparse.ArgumentParser(
+        prog="ticket-adapter",
+        description="Platform-neutral defect ticket adapter CLI (Plane backend today; Jira / Azure DevOps planned)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    issues = sub.add_parser("issues", help="work with Plane tickets")
-    issues_sub = issues.add_subparsers(dest="issues_command", required=True)
-
-    p = issues_sub.add_parser("list", help="list all tickets")
+    projects = sub.add_parser("projects", help="discover projects on the ticket platform")
+    projects_sub = projects.add_subparsers(dest="projects_command", required=True)
+    p = projects_sub.add_parser("list", help="list projects")
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("get", help="show one ticket by id")
-    p.add_argument("issue_id")
+    tickets = sub.add_parser("tickets", help="work with defect tickets")
+    tickets_sub = tickets.add_subparsers(dest="tickets_command", required=True)
+
+    p = tickets_sub.add_parser("list", help="list all tickets in the configured project")
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("search", help="search tickets by title similarity")
+    p = tickets_sub.add_parser("get", help="show one ticket by id")
+    p.add_argument("ticket_id")
+    p.add_argument("--json", action="store_true")
+
+    p = tickets_sub.add_parser("search", help="search tickets by title similarity")
     p.add_argument("query")
     p.add_argument("--limit", type=int, default=10)
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("create", help="create a ticket")
+    p = tickets_sub.add_parser("create", help="create a ticket")
     p.add_argument("--title", required=True)
     p.add_argument("--description-file", help="markdown file rendered to HTML")
     p.add_argument("--description-html", help="raw HTML description")
-    p.add_argument("--priority", choices=_PRIORITIES, default="medium")
-    p.add_argument("--labels", help="comma separated label names")
-    p.add_argument("--state", help="state name (defaults to PLANE_DEFAULT_STATE)")
+    p.add_argument("--priority", choices=PRIORITIES, default="medium")
+    p.add_argument("--labels", help="comma separated label names (created if missing)")
+    p.add_argument("--state", help="state name (defaults to TICKET_DEFAULT_STATE)")
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("update", help="update a ticket")
-    p.add_argument("issue_id")
+    p = tickets_sub.add_parser("update", help="update a ticket")
+    p.add_argument("ticket_id")
     p.add_argument("--title")
     p.add_argument("--description-file", help="markdown file rendered to HTML")
     p.add_argument("--description-html", help="raw HTML description")
-    p.add_argument("--priority", choices=_PRIORITIES)
-    p.add_argument("--state", help="state name")
+    p.add_argument("--priority", choices=PRIORITIES)
+    p.add_argument("--state", help="state name (must exist)")
     p.add_argument("--add-labels", help="comma separated label names to add")
     p.add_argument("--remove-labels", help="comma separated label names to remove")
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("comment", help="append a comment to a ticket")
-    p.add_argument("issue_id")
+    p = tickets_sub.add_parser("comment", help="append a comment to a ticket")
+    p.add_argument("ticket_id")
     p.add_argument("--body", help="markdown/plain text body")
     p.add_argument("--file", help="markdown file rendered to HTML")
     p.add_argument("--html-file", help="raw HTML file")
     p.add_argument("--html", help="raw HTML string")
     p.add_argument("--json", action="store_true")
 
-    p = issues_sub.add_parser("comments", help="list comments of a ticket")
-    p.add_argument("issue_id")
+    p = tickets_sub.add_parser("comments", help="list comments of a ticket")
+    p.add_argument("ticket_id")
     p.add_argument("--json", action="store_true")
 
     labels = sub.add_parser("labels", help="work with project labels")
@@ -281,11 +290,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("names", nargs="+")
     p.add_argument("--json", action="store_true")
 
-    states = sub.add_parser("states", help="work with project states")
+    states = sub.add_parser("states", help="work with project workflow states")
     states_sub = states.add_subparsers(dest="states_command", required=True)
-    p = states_sub.add_parser("list", help="list states")
+    p = states_sub.add_parser("list", help="list states with canonical groups")
     p.add_argument("--json", action="store_true")
-    p = states_sub.add_parser("resolve", help="resolve a state id by name or group")
+    p = states_sub.add_parser("resolve", help="resolve a state by name or group")
     p.add_argument("--name")
     p.add_argument("--group")
     p.add_argument("--json", action="store_true")
@@ -294,13 +303,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 _HANDLERS = {
-    ("issues", "list"): _cmd_issues_list,
-    ("issues", "get"): _cmd_issues_get,
-    ("issues", "search"): _cmd_issues_search,
-    ("issues", "create"): _cmd_issues_create,
-    ("issues", "update"): _cmd_issues_update,
-    ("issues", "comment"): _cmd_issues_comment,
-    ("issues", "comments"): _cmd_issues_comments,
+    ("projects", "list"): _cmd_projects_list,
+    ("tickets", "list"): _cmd_tickets_list,
+    ("tickets", "get"): _cmd_tickets_get,
+    ("tickets", "search"): _cmd_tickets_search,
+    ("tickets", "create"): _cmd_tickets_create,
+    ("tickets", "update"): _cmd_tickets_update,
+    ("tickets", "comment"): _cmd_tickets_comment,
+    ("tickets", "comments"): _cmd_tickets_comments,
     ("labels", "list"): _cmd_labels_list,
     ("labels", "ensure"): _cmd_labels_ensure,
     ("states", "list"): _cmd_states_list,
@@ -314,9 +324,9 @@ def main(argv: list[str] | None = None, settings: TicketAdapterSettings | None =
     sub_command = getattr(args, f"{args.command}_command", None)
     handler = _HANDLERS[(args.command, sub_command)]
     try:
-        plane = build_client(settings)
-        return handler(args, plane, settings)
-    except (PlaneError, ValueError, OSError) as exc:
+        backend = build_backend(settings)
+        return handler(args, backend, settings)
+    except (TicketError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

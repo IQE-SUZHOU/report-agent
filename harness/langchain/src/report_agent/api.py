@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from .agent import ReportAgent
 from .ingest import InputError
 from .models import ReviewItem, RunResult
-from ticket_adapter import PlaneError, build_client
+from ticket_adapter import TicketError, build_backend
 from .reviews import ReviewEdits, ReviewError, ReviewNotFound, ReviewService, ReviewStateError
 from .settings import Settings
 from .store import Store
@@ -41,16 +41,16 @@ def _guarded(fn: Callable[[], T]) -> T:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ReviewError, InputError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PlaneError as exc:
+    except TicketError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    plane = build_client(settings)
+    backend = build_backend(settings)
     store = Store(settings.db_path)
-    agent = ReportAgent(settings, plane=plane, store=store)
-    reviews = ReviewService(settings, plane=plane, store=store)
+    agent = ReportAgent(settings, backend=backend, store=store)
+    reviews = ReviewService(settings, backend=backend, store=store)
 
     app = FastAPI(title="Report Agent", version="0.1.0")
     app.state.settings = settings
@@ -119,6 +119,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/plane/issues")
     def list_plane_issues() -> list[dict]:
-        return _guarded(lambda: [issue.model_dump() for issue in plane.list_issues()])
+        return _guarded(lambda: [ticket.model_dump() for ticket in backend.list_tickets()])
 
     return app

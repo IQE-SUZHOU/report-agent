@@ -22,14 +22,16 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
     llm_extra_body: dict[str, Any] | None = None
 
+    ticket_platform: str = "plane"
+    ticket_api_key: str | None = None
+    ticket_base_url: str = ""
+    ticket_default_state: str = "Backlog"
+
     plane_backend: Literal["mock", "http"] = "mock"
-    plane_base_url: str = "https://api.plane.so"
-    plane_api_key: str | None = None
     plane_workspace_slug: str = "mock-workspace"
     plane_project_id: str = "mock-project"
     plane_project_identifier: str = "OPS"
     plane_web_url: str | None = None
-    plane_default_state: str = "Backlog"
     plane_mock_store: Path = PROJECT_ROOT / "data" / "plane_mock.json"
 
     db_path: Path = PROJECT_ROOT / "data" / "report_agent.db"
