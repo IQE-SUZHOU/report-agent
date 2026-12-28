@@ -22,3 +22,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ticket_adapter"]
+
+[dependency-groups]
+build-tools = [
+    "pyinstaller>=6.22.3",
+    "ruff>=0.17.8",
+]
