@@ -30,7 +30,7 @@ echo "== 4) follow-up report -> duplicate comments + new ticket =="
 $RUN run examples/followup_report.md
 echo
 echo "== 5) tickets via ticket-adapter CLI =="
-$TA issues list
+$TA tickets list
 echo
 echo "== 6) pending reviews =="
 $RUN reviews --status pending

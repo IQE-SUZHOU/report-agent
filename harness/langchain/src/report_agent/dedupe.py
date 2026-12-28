@@ -9,7 +9,7 @@ from .models import Defect
 from .render import Marker, parse_marker
 
 if TYPE_CHECKING:
-    from ticket_adapter import PlaneIssue
+    from ticket_adapter import Ticket
 
 
 def fingerprint(title: str, component: str | None = None, platform: str | None = None) -> str:
@@ -33,14 +33,14 @@ def _env_compatible(defect: Defect, marker: Marker | None) -> bool:
     return True
 
 
-def match_duplicate(defect: Defect, candidates: list[PlaneIssue], threshold: float) -> tuple[PlaneIssue | None, str]:
+def match_duplicate(defect: Defect, candidates: list[Ticket], threshold: float) -> tuple[Ticket | None, str]:
     """Pick the most likely existing ticket for a defect, with a human-readable reason."""
-    best: tuple[float, PlaneIssue] | None = None
+    best: tuple[float, Ticket] | None = None
     for issue in candidates:
         marker = parse_marker(issue.description_html)
         if marker and marker.fp and marker.fp == defect.fingerprint:
             return issue, "same fingerprint"
-        sim = title_similarity(issue.name, defect.title)
+        sim = title_similarity(issue.title, defect.title)
         if sim < threshold or not _env_compatible(defect, marker):
             continue
         if sim >= 1.0:

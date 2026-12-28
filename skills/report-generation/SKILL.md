@@ -25,7 +25,7 @@ The fingerprint marker is the basis for dedupe and idempotency and **must not be
 - Title: defect `title` (cleaned)
 - Priority: `priority` (`urgent` / `high` / `medium` / `low` / `none`)
 - Labels: `report-agent`, `needs-review` + the defect's own labels (deduplicated, reserved labels ignored)
-- Initial state: `PLANE_DEFAULT_STATE` (default `Backlog`)
+- Initial state: `TICKET_DEFAULT_STATE` (default `Backlog`)
 
 ## Comment templates (comment_html)
 

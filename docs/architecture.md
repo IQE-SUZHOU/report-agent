@@ -24,7 +24,7 @@ Normalization defects.py / dedupe.py     priority mapping, label cleanup, finger
 LangChain tool layer tools.py (@tool)
    search_existing_tickets / create_defect_ticket / comment_on_ticket / update_defect_ticket
    v
-tools/ticket-adapter (PlaneClient)       mock (data/plane_mock.json) | http (Plane REST API v1)
+tools/ticket-adapter (TicketBackend)     Plane backend: mock (data/plane_mock.json) | http (Plane REST API v1)
    v
 SQLite store.py                          runs, ticket links, review queue
 ```
@@ -34,7 +34,7 @@ Design trade-off: the LLM handles understanding (extracting defects, splitting s
 ### Package boundaries
 
 - `harness/langchain` (package `report_agent`, entry point `report-agent`): agent pipeline, LangChain extraction, dedupe policy, review service, FastAPI, SQLite storage
-- `tools/ticket-adapter` (package `ticket_adapter`, entry point `ticket-adapter`): Plane client library + CLI (`issues` / `labels` / `states`), no LangChain dependency
+- `tools/ticket-adapter` (package `ticket_adapter`, entry point `ticket-adapter`): platform-neutral ticket library + CLI (`projects` / `tickets` / `labels` / `states`), no LangChain dependency. A `TicketBackend` protocol plus a `TICKET_PLATFORM` registry decouple the contract from the platform; Plane (mock / http) is the implemented backend today, Jira / Azure DevOps are planned. Labels and states are addressed by name so the contract stays portable
 - Dependency direction: `harness/langchain` -> `tools/ticket-adapter`; no reverse dependency
 
 ## Dedupe & idempotency rules
@@ -42,7 +42,7 @@ Design trade-off: the LLM handles understanding (extracting defects, splitting s
 Every defect has a deterministic fingerprint: `sha256(normalized title | component | platform)[:12]`, embedded as an HTML comment in the ticket description (`<!-- report-agent:fp=...;report_id=... -->`). Matching order:
 
 1. Local fingerprint index (SQLite `ticket_links`) finds a previously filed ticket -> candidate
-2. Plane title search finds similar tickets -> candidates
+2. Ticket title search finds similar tickets -> candidates
 3. A candidate counts as a duplicate when either:
    - the `fp` in its description equals the current defect fingerprint, or
    - title similarity (word / CJK bigram Jaccard) >= `DEDUPE_SIMILARITY_THRESHOLD` (default 0.82) **and** component/platform do not conflict
@@ -103,7 +103,8 @@ report-agent issues                    # list Plane tickets
 report-agent serve [--host --port]
 
 # ticket-adapter
-ticket-adapter issues list|get|search|create|update|comment|comments
+ticket-adapter projects list
+ticket-adapter tickets list|get|search|create|update|comment|comments
 ticket-adapter labels list|ensure
 ticket-adapter states list|resolve
 ```
@@ -113,10 +114,11 @@ ticket-adapter states list|resolve
 Environment variables or root `.env` (template: `harness/langchain/configs/.env.example`):
 
 - Model: `LLM_MODE` (`auto` / `mock` / `openai`), `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_EXTRA_BODY` (JSON passed through, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` for local Qwen3 reasoning models)
-- Plane: `PLANE_BACKEND` (`mock` / `http`), `PLANE_BASE_URL`, `PLANE_API_KEY`, `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, `PLANE_PROJECT_IDENTIFIER`, `PLANE_WEB_URL`, `PLANE_DEFAULT_STATE`
+- Ticket adapter: `TICKET_PLATFORM` (`plane` today), `TICKET_API_KEY`, `TICKET_BASE_URL`, `TICKET_DEFAULT_STATE`
+- Plane backend: `PLANE_BACKEND` (`mock` / `http`), `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, `PLANE_PROJECT_IDENTIFIER`, `PLANE_WEB_URL`
 - Storage & dedupe: `DB_PATH`, `PLANE_MOCK_STORE`, `AGENT_LABEL`, `REVIEW_PENDING_LABEL`, `REVIEW_APPROVED_LABEL`, `REVIEW_REJECTED_LABEL`, `DEDUPE_SIMILARITY_THRESHOLD`
 
-Real mode uses `ChatPromptTemplate | ChatOpenAI.with_structured_output(ExtractionResult)` (LangChain LCEL); offline mode swaps in a `RunnableLambda` rule-based extractor at the same position, keeping the chain shape identical. Real Plane field mapping is isolated in `tools/ticket-adapter/src/ticket_adapter/http.py`.
+Real mode uses `ChatPromptTemplate | ChatOpenAI.with_structured_output(ExtractionResult)` (LangChain LCEL); offline mode swaps in a `RunnableLambda` rule-based extractor at the same position, keeping the chain shape identical. Real Plane field mapping is isolated in `tools/ticket-adapter/src/ticket_adapter/plane/http.py`.
 
 ## Scope boundaries
 

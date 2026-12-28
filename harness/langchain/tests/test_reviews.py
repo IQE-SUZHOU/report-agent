@@ -2,7 +2,7 @@ import pytest
 
 from report_agent.agent import ReportAgent
 from report_agent.reviews import ReviewEdits, ReviewError, ReviewNotFound, ReviewService, ReviewStateError
-from ticket_adapter import build_client
+from ticket_adapter import build_backend
 
 from conftest import EXAMPLES
 
@@ -34,14 +34,14 @@ def test_approve_updates_labels_and_comment(settings):
     assert item.note == "looks correct"
     assert item.decided_at
 
-    issue = agent.plane.get_issue(outcome.plane_issue_id)
-    assert "needs-review" not in issue.label_names
-    assert "reviewed" in issue.label_names
-    assert "report-agent" in issue.label_names
-    comments = agent.plane.list_comments(issue.id)
+    ticket = agent.backend.get_ticket(outcome.plane_issue_id)
+    assert "needs-review" not in ticket.labels
+    assert "reviewed" in ticket.labels
+    assert "report-agent" in ticket.labels
+    comments = agent.backend.list_comments(ticket.id)
     assert len(comments) == 1
-    assert "Human review approved" in comments[0].comment_html
-    assert "looks correct" in comments[0].comment_html
+    assert "Human review approved" in comments[0].body_html
+    assert "looks correct" in comments[0].body_html
 
 
 def test_edit_before_decision_updates_ticket(settings):
@@ -55,13 +55,13 @@ def test_edit_before_decision_updates_ticket(settings):
     assert edited.title == "GPU reset times out in SMU on Navi48-14"
     assert edited.snapshot["defect"]["priority"] == "urgent"
 
-    issue = agent.plane.get_issue(outcome.plane_issue_id)
-    assert issue.name == "GPU reset times out in SMU on Navi48-14"
-    assert issue.priority == "urgent"
-    assert "Updated summary" in issue.description_html
-    assert "fp=" in issue.description_html
-    comments = agent.plane.list_comments(issue.id)
-    assert any("Human review updated" in comment.comment_html for comment in comments)
+    ticket = agent.backend.get_ticket(outcome.plane_issue_id)
+    assert ticket.title == "GPU reset times out in SMU on Navi48-14"
+    assert ticket.priority == "urgent"
+    assert "Updated summary" in ticket.description_html
+    assert "fp=" in ticket.description_html
+    comments = agent.backend.list_comments(ticket.id)
+    assert any("Human review updated" in comment.body_html for comment in comments)
 
 
 def test_approve_with_edits_applies_edits_then_approves(settings):
@@ -72,23 +72,23 @@ def test_approve_with_edits_applies_edits_then_approves(settings):
         edits=ReviewEdits(priority="low", title="GPU reset fails with SMU timeout (retitled)"),
     )
     assert item.status == "approved"
-    issue = agent.plane.get_issue(outcome.plane_issue_id)
-    assert issue.name == "GPU reset fails with SMU timeout (retitled)"
-    assert issue.priority == "low"
-    assert "reviewed" in issue.label_names
-    assert "needs-review" not in issue.label_names
+    ticket = agent.backend.get_ticket(outcome.plane_issue_id)
+    assert ticket.title == "GPU reset fails with SMU timeout (retitled)"
+    assert ticket.priority == "low"
+    assert "reviewed" in ticket.labels
+    assert "needs-review" not in ticket.labels
 
 
 def test_reject_cancels_ticket_and_marks_review(settings):
     agent, service, outcome = _setup(settings)
     item = service.reject(outcome.review_id, reviewer="carol", note="not a real defect")
     assert item.status == "rejected"
-    issue = agent.plane.get_issue(outcome.plane_issue_id)
-    assert issue.state_name == "Cancelled"
-    assert "review-rejected" in issue.label_names
-    assert "needs-review" not in issue.label_names
-    comments = agent.plane.list_comments(issue.id)
-    assert any("Human review rejected" in comment.comment_html for comment in comments)
+    ticket = agent.backend.get_ticket(outcome.plane_issue_id)
+    assert ticket.state == "Cancelled"
+    assert "review-rejected" in ticket.labels
+    assert "needs-review" not in ticket.labels
+    comments = agent.backend.list_comments(ticket.id)
+    assert any("Human review rejected" in comment.body_html for comment in comments)
 
 
 def test_review_state_errors(settings):
@@ -115,4 +115,4 @@ def test_review_never_blocks_filing(settings):
     result = agent.run(source=EXAMPLES / "summary_report.md")
     assert result.counts["created"] == 3
     assert len(agent.store.list_reviews(status="pending")) == 3
-    assert len(build_client(settings).list_issues()) == 3
+    assert len(build_backend(settings).list_tickets()) == 3

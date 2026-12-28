@@ -29,7 +29,7 @@ def test_report_text_and_review_flow(settings):
 
     issues = client.get("/api/plane/issues").json()
     assert len(issues) == 3
-    assert all("needs-review" in issue["label_names"] for issue in issues)
+    assert all("needs-review" in ticket["labels"] for ticket in issues)
 
     reviews = client.get("/api/reviews", params={"status": "pending"}).json()
     assert len(reviews) == 3

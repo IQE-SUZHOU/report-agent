@@ -7,7 +7,7 @@ from report_agent.render import (
     marker_html,
     parse_marker,
 )
-from ticket_adapter import PlaneIssue
+from ticket_adapter import Ticket
 
 
 def _defect(title, component="GPU / VCN", platform="Navi48-14"):
@@ -23,7 +23,7 @@ def _issue(name, defect=None, report_id="R-1", issue_id="iss-1"):
     html = ""
     if defect is not None:
         html = build_description_html(defect, report_id=report_id, report_type="single_defect")
-    return PlaneIssue(id=issue_id, name=name, description_html=html)
+    return Ticket(id=issue_id, title=name, description_html=html)
 
 
 def test_normalize_and_fingerprint_stability():

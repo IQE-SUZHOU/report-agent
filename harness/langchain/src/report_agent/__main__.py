@@ -8,7 +8,7 @@ from pathlib import Path
 from .agent import ReportAgent
 from .ingest import InputError
 from .models import Priority, ReviewItem, RunResult
-from ticket_adapter import PlaneError, build_client
+from ticket_adapter import TicketError, build_backend
 from .reviews import ReviewEdits, ReviewError, ReviewService
 from .settings import Settings
 from .store import Store
@@ -182,17 +182,17 @@ def _cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _cmd_issues(args: argparse.Namespace, settings: Settings) -> int:
-    issues = build_client(settings).list_issues()
+    tickets = build_backend(settings).list_tickets()
     if args.json:
-        _print_json([issue.model_dump() for issue in issues])
+        _print_json([ticket.model_dump() for ticket in tickets])
         return 0
-    for issue in issues:
-        labels = ",".join(issue.label_names)
+    for ticket in tickets:
+        labels = ",".join(ticket.labels)
         print(
-            f"{issue.identifier}  [{issue.priority}]  ({issue.state_name or issue.state_id})  {issue.name}"
+            f"{ticket.key or ticket.id}  [{ticket.priority}]  ({ticket.state})  {ticket.title}"
             + (f"  labels={labels}" if labels else "")
         )
-    if not issues:
+    if not tickets:
         print("no tickets")
     return 0
 
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     try:
         return _COMMANDS[args.command](args, settings)
-    except (InputError, ReviewError, PlaneError, OSError) as exc:
+    except (InputError, ReviewError, TicketError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
