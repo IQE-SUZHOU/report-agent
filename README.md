@@ -1,6 +1,6 @@
-# report-agent
+# Report-Agent
 
-A LangChain agent that turns **single defect reports** and **summary test reports** into **defect tickets**, with an asynchronous, non-blocking human review queue for the pilot phase. Tickets are filed through a platform-neutral adapter (Plane backend today; Jira / Azure DevOps planned). Works fully offline by default (rule-based mock LLM + file-backed mock Plane).
+This repository is the **Reporting Agent** for **automated test result analysis, failure diagnosis, and defect reporting**. It turns single defect reports and summary test reports into defect tickets — combining failure triage, regression analysis and dedupe with an asynchronous, non-blocking human review queue for the pilot phase. Tickets are filed through a platform-neutral adapter (Plane today; Jira / Azure DevOps planned), and it works fully offline by default.
 
 ## Project structure
 
@@ -59,6 +59,43 @@ report-agent/
 | `tools/ticket-adapter/skills/` | Tool usage skill: ticket-management CLI reference |
 | `invoker/` | Placeholder: future service for Jenkins fetching & scheduling the harness |
 | `infra/` | Dockerfile and deployment/configuration notes |
+
+## Processing sequence
+
+One `report-agent run` (free-form text path shown; structured JSON skips the LLM extraction step). Filing is synchronous; human review is an async side path that never blocks the run.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Caller as CLI / API
+    participant Agent as ReportAgent
+    participant Ingest as ingest
+    participant LLM as Extraction chain (LLM / mock)
+    participant Norm as defects (normalize)
+    participant Backend as TicketBackend (Plane mock / http)
+    participant Store as SQLite store
+
+    Caller->>Agent: run(source / text / payload)
+    Agent->>Ingest: load_raw()
+    Ingest-->>Agent: RawInput
+    alt structured payload
+        Agent->>Ingest: parse_structured()
+        Ingest-->>Agent: ParsedReport (defects)
+    else free-form text
+        Agent->>LLM: invoke({text})
+        LLM-->>Agent: ExtractionResult
+        Agent->>Norm: to_defect() normalize + fingerprint
+        Norm-->>Agent: ParsedReport (defects)
+    end
+    loop each defect
+        Note over Agent: triage / dedupe (agent-driven, not fixed)
+        Agent->>Backend: create / comment ticket
+        Backend-->>Agent: ticket / comment
+        Agent->>Store: record outcome (+ pending review)
+    end
+    Agent->>Store: save_run(RunResult)
+    Agent-->>Caller: RunResult (counts + outcomes)
+```
 
 ## Quick start
 
