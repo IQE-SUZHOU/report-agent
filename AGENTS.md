@@ -75,6 +75,14 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
   credentials during builds. Report commands, results, artifact paths and
   unverified checks at handoff.
 
+## Git workflow & versioning
+
+- Never push directly to `main`. Every change lands through a pull request; `main` advances only by merging PRs.
+- Develop each new feature or fix on a new branch cut from the latest `main` (e.g. `feat/<topic>`, `fix/<topic>`).
+- Before opening or updating a PR, sync the branch with `main`: `git fetch origin`, merge `origin/main` into the branch, resolve all conflicts, run the affected component checks, then push and open the PR. Do not open a PR that still conflicts with `main`.
+- Commits follow Conventional Commits: `<type>(<optional scope>): <subject>`, types `feat` / `fix` / `docs` / `refactor` / `build` / `chore` / `test` / `perf` / `ci`. Mark breaking changes with a `BREAKING CHANGE:` footer or `!` after the type/scope.
+- Version bump: when a change touches a component that has a package management tool, bump that component's version by the highest-impact commit type since its last version — `feat` -> minor (`X.Y.Z -> X.(Y+1).0`), breaking change -> major (`X.Y.Z -> (X+1).0.0`), `fix` -> patch (`X.Y.Z -> X.Y.(Z+1)`). This is tool-agnostic: use whatever package manager the component ships (uv / npm / cargo / ...). Follow the `version-bump` skill (`.qoder/skills/version-bump/`) for the procedure; refresh the lockfile when it records the version.
+
 ## Conventions
 
 - Offline by default: `LLM_MODE=mock` + `PLANE_BACKEND=mock` runs the entire flow; tests and CI must never call intranet or external services
