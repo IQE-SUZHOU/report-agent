@@ -16,6 +16,7 @@ def build_plane_backend(settings: Any) -> TicketBackend:
             project_id=settings.plane_project_id,
             project_identifier=settings.plane_project_identifier,
             web_url=settings.plane_web_url,
+            default_state=settings.ticket_default_state,
         )
     from .mock import PlaneMockBackend
 
@@ -25,4 +26,5 @@ def build_plane_backend(settings: Any) -> TicketBackend:
         project_identifier=settings.plane_project_identifier,
         workspace_slug=settings.plane_workspace_slug,
         web_url=settings.plane_web_url,
+        default_state=settings.ticket_default_state,
     )

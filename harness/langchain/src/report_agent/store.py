@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS runs (
     report_type TEXT NOT NULL,
     input_mode TEXT NOT NULL,
     llm_mode TEXT NOT NULL,
-    plane_backend TEXT NOT NULL,
     summary TEXT,
     counts_json TEXT NOT NULL,
     outcomes_json TEXT NOT NULL
@@ -65,6 +64,9 @@ class Store:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+            if "plane_backend" in columns:
+                conn.execute("ALTER TABLE runs DROP COLUMN plane_backend")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -83,8 +85,8 @@ class Store:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO runs (id, created_at, report_id, report_type, input_mode, llm_mode, plane_backend, summary, counts_json, outcomes_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO runs (id, created_at, report_id, report_type, input_mode, llm_mode, summary, counts_json, outcomes_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     result.run_id,
@@ -93,7 +95,6 @@ class Store:
                     result.report_type,
                     result.input_mode,
                     result.llm_mode,
-                    result.plane_backend,
                     result.summary,
                     json.dumps(result.counts, ensure_ascii=False),
                     json.dumps([outcome.model_dump() for outcome in result.outcomes], ensure_ascii=False),
@@ -131,7 +132,6 @@ class Store:
             report_type=row["report_type"],
             input_mode=row["input_mode"],
             llm_mode=row["llm_mode"],
-            plane_backend=row["plane_backend"],
             summary=row["summary"],
             counts=json.loads(row["counts_json"]),
             outcomes=[DefectOutcome.model_validate(item) for item in json.loads(row["outcomes_json"])],

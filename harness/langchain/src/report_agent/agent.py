@@ -38,10 +38,10 @@ class ReportAgent:
         store: Store | None = None,
     ) -> None:
         self.settings = settings
-        self.backend = backend or build_backend(settings)
+        self.backend = backend or build_backend()
         self.store = store or Store(settings.db_path)
         self.llm_mode = settings.resolved_llm_mode()
-        self.tools = build_ticket_tools(self.backend, settings)
+        self.tools = build_ticket_tools(self.backend)
         self._extraction_chain = None
 
     def run(self, source: str | None = None, *, text: str | None = None, payload: dict | None = None) -> RunResult:
@@ -76,7 +76,6 @@ class ReportAgent:
             report_type=report.report_type,
             input_mode=report.input_mode,
             llm_mode=self.llm_mode,
-            plane_backend=self.settings.plane_backend,
             summary=report.summary,
             counts=counts,
             outcomes=outcomes,

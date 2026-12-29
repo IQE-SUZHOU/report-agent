@@ -22,18 +22,9 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
     llm_extra_body: dict[str, Any] | None = None
 
-    ticket_platform: str = "plane"
-    ticket_api_key: str | None = None
-    ticket_base_url: str = ""
-    ticket_default_state: str = "Backlog"
-
-    plane_backend: Literal["mock", "http"] = "mock"
-    plane_workspace_slug: str = "mock-workspace"
-    plane_project_id: str = "mock-project"
-    plane_project_identifier: str = "OPS"
-    plane_web_url: str | None = None
-    plane_mock_store: Path = PROJECT_ROOT / "data" / "plane_mock.json"
-
+    # Ticket / Plane configuration is owned by the ticket-adapter package, which
+    # loads it itself (env > .env > ~/.ticket-adaptor). The harness only keeps
+    # storage, labeling and dedupe policy here.
     db_path: Path = PROJECT_ROOT / "data" / "report_agent.db"
 
     agent_label: str = "report-agent"

@@ -26,7 +26,7 @@ def test_single_json_creates_ticket_and_review(settings):
     assert outcome.plane_issue_identifier == "TST-1"
     assert outcome.review_id
 
-    backend = build_backend(settings)
+    backend = build_backend()
     tickets = backend.list_tickets()
     assert len(tickets) == 1
     ticket = tickets[0]

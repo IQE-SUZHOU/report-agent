@@ -13,7 +13,7 @@ def test_health_and_root(settings):
     client = _client(settings)
     assert client.get("/").status_code == 200
     health = client.get("/api/health").json()
-    assert health == {"status": "ok", "llm_mode": "mock", "plane_backend": "mock"}
+    assert health == {"status": "ok", "llm_mode": "mock"}
 
 
 def test_report_text_and_review_flow(settings):

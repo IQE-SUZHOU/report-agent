@@ -28,7 +28,7 @@ def _print_json(data) -> None:
 def _print_run(result: RunResult) -> None:
     print(
         f"run {result.run_id}  report={result.report_id}  type={result.report_type}  "
-        f"input={result.input_mode}  llm={result.llm_mode}  plane={result.plane_backend}"
+        f"input={result.input_mode}  llm={result.llm_mode}"
     )
     if result.summary:
         print(f"summary: {result.summary}")
@@ -244,7 +244,7 @@ def _cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _cmd_issues(args: argparse.Namespace, settings: Settings) -> int:
-    tickets = build_backend(settings).list_tickets()
+    tickets = build_backend().list_tickets()
     if args.json:
         _print_json([ticket.model_dump() for ticket in tickets])
         return 0

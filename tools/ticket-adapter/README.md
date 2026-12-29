@@ -13,9 +13,10 @@ plug into the same interface without changing the CLI or any caller.
 The contract is deliberately independent of any ticket platform:
 
 - **One protocol, many backends.** `TicketBackend` (in `ticket_adapter/backend.py`)
-  defines the neutral operations. `build_backend(settings)` selects the
-  implementation from `TICKET_PLATFORM`. Adding a platform means writing a new
-  backend module and registering it — callers stay untouched.
+  defines the neutral operations. `build_backend()` self-loads its configuration
+  and selects the implementation from `TICKET_PLATFORM`; pass an explicit
+  `TicketAdapterSettings` only to override it in tests. Adding a platform means
+  writing a new backend module and registering it — callers stay untouched.
 - **Names, not platform ids.** Tickets are created and updated with label
   *names* and state *names*; each backend resolves them to native ids
   internally. This matters because Jira labels and Azure DevOps tags are plain
@@ -107,6 +108,11 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 Environment variables (or a `.env` file in the working directory). Generic
 `TICKET_*` values apply to whichever platform is selected; `PLANE_*` values are
 Plane-specific extras.
+
+Precedence (highest first): **process environment variables > local `.env` >
+`~/.ticket-adaptor` > field defaults**. `~/.ticket-adaptor` is a user-level dotenv
+file used as a fallback for keys not set in the environment or the local `.env`;
+a missing file is ignored. Environment variables always win over both files.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -262,9 +268,8 @@ $ echo $?
 
 ```python
 from ticket_adapter import TicketCreate, build_backend
-from ticket_adapter.settings import TicketAdapterSettings
 
-backend = build_backend(TicketAdapterSettings())  # mock Plane by default
+backend = build_backend()  # self-loads config (env > .env > ~/.ticket-adaptor); mock Plane by default
 ticket = backend.create_ticket(
     TicketCreate(
         title="[CI][Benchmark] Parser fails to read vLLM benchmark results",
@@ -276,8 +281,10 @@ ticket = backend.create_ticket(
 backend.add_comment(ticket.id, "<p>also seen on build 1024</p>")
 ```
 
-`ReportAgent` (the harness) consumes exactly this interface through its
-LangChain tool layer; the dependency direction is always harness -> adapter.
+`ReportAgent` (the harness) calls `build_backend()` with no arguments and
+consumes exactly this interface through its LangChain tool layer; it never
+forwards ticket/plane config. The dependency direction is always harness ->
+adapter.
 
 ## Adding a backend (Jira / Azure DevOps)
 
