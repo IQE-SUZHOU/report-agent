@@ -5,6 +5,7 @@
 
 ## Defect 1: GPU reload fails with VCN IB self-test timeout
 - Severity: P1
+- Type: functional-failure
 - Component: GPU / VCN
 - Platform: Navi48-14
 - Environment: Ubuntu 24.04, kernel 6.8.0-45, ROCm 6.3
@@ -29,6 +30,7 @@ Evidence:
 
 ## Defect 2: KFDAISTest read-back data pattern mismatch
 - Severity: P2
+- Type: functional-failure
 - Component: Memory / KFD
 - Platform: Navi48-07
 - Testcase: KFDAISTest.pattern
@@ -43,6 +45,7 @@ Actual: Buffer at 0x7f00 reports a mismatch at offset 0x1200
 
 ## Defect 3: IPKVM shows no display output on Navi48-09
 - Severity: P2
+- Type: functional-failure
 - Component: Display / IPKVM
 - Platform: Navi48-09
 - Labels: display, ipkvm

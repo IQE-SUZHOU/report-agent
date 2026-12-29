@@ -1,11 +1,22 @@
-from report_agent.dedupe import fingerprint, match_duplicate, normalize_title, title_similarity
+from report_agent.dedupe import (
+    defect_fingerprint,
+    derive_signature,
+    extract_error_phrase,
+    fingerprint,
+    identity_signature,
+    match_duplicate,
+    normalize_title,
+    title_similarity,
+)
 from report_agent.models import Defect
 from report_agent.render import (
     build_description_html,
     comment_marker_html,
     has_comment_marker,
+    has_review_marker,
     marker_html,
     parse_marker,
+    review_marker_html,
 )
 from ticket_adapter import Ticket
 
@@ -87,3 +98,54 @@ def test_match_duplicate_respects_environment():
     no_marker = _issue(defect.title)
     match, _ = match_duplicate(other_env, [no_marker], 0.82)
     assert match is no_marker
+
+
+def test_identity_signature_decouples_dedupe_from_title():
+    signature = "functional-failure | igt | igt@gem_reload | vcn | timeout"
+    a = Defect(title="GPU reload fails with VCN IB self-test timeout", signature=signature)
+    b = Defect(title="VCN reload timeout (rewritten title)", signature=signature)
+    assert identity_signature(a).startswith("sig | ")
+    assert defect_fingerprint(a) == defect_fingerprint(b)
+
+    c = Defect(title="Totally different wording", test_tool="IGT", testcase="igt@gem_reload", component="GPU / VCN", platform="Navi48-14")
+    d = Defect(title="Another entirely different title", test_tool="igt", testcase="IGT@gem_reload", component="gpu / vcn", platform="navi48-14")
+    assert identity_signature(c).startswith("test | ")
+    assert defect_fingerprint(c) == defect_fingerprint(d)
+
+    e = Defect(title="GPU reset fails", component="GPU / SMU", platform="Navi48-14")
+    assert identity_signature(e) == ""
+    assert defect_fingerprint(e) == fingerprint("GPU reset fails", "GPU / SMU", "Navi48-14")
+
+
+def test_review_marker_roundtrip():
+    marker = review_marker_html("rev-1", "approved", "decided")
+    assert "report-agent-review:" in marker
+    assert has_review_marker(marker, "rev-1", "approved", "decided")
+    assert not has_review_marker(marker, "rev-1", "approved", "other-key")
+    assert not has_review_marker(marker, "rev-2", "approved", "decided")
+    assert not has_review_marker("<p>plain comment</p>", "rev-1", "approved", "decided")
+
+
+def test_derive_signature_from_testcase_or_error_phrase():
+    assert (
+        derive_signature(
+            issue_type="functional-failure",
+            test_tool="IGT",
+            testcase="igt@gem_reload",
+            component="GPU / VCN",
+            platform="Navi48-14",
+        )
+        == "functional-failure | igt | igt@gem_reload | gpu / vcn | navi48-14"
+    )
+    assert (
+        derive_signature(component="Display / IPKVM", platform="Navi48-09", actual='report shows "No displays connected"')
+        == "investigation | display / ipkvm | navi48-09 | no displays connected"
+    )
+    assert extract_error_phrase(None, ["dmesg: [ 842.117] amdgpu: [VCN] IB self-test timed out"]) == (
+        "amdgpu ib self test timed out"
+    )
+    assert derive_signature(testcase=None, actual=None, evidence=[]) is None
+    # same component/platform, different testcases -> distinct signatures (no collision)
+    assert derive_signature(testcase="igt@a", component="GPU", platform="X") != derive_signature(
+        testcase="igt@b", component="GPU", platform="X"
+    )

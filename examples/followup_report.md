@@ -5,6 +5,7 @@
 
 ## Defect 1: GPU reload fails with VCN IB self-test timeout
 - Severity: P1
+- Type: functional-failure
 - Component: GPU / VCN
 - Platform: Navi48-14
 - Reference: RSL-41313
@@ -16,6 +17,7 @@ Actual: VCN IB self-test times out after 120s again
 
 ## Defect 2: amdgpu ring timeout during suspend stress test
 - Severity: P1
+- Type: functional-failure
 - Component: GPU / RLC
 - Platform: Navi48-11
 - Reference: RSL-41742

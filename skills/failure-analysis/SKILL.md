@@ -1,68 +1,121 @@
 ---
 name: failure-analysis
-description: Analyze a single defect report or summary test report and extract normalized defects (title, description, priority, component, platform, reproduction steps, evidence) ready to be filed. Use for CI failures, driver/firmware test failures, AI benchmark anomalies, and similar defect reports.
+description: Analyze a single defect report or summary test report and extract normalized defects (title, description, priority, issue_type, failure signature, test configuration, reproduction steps, evidence) ready to be filed. Use for CI failures, driver/firmware test failures, AI benchmark anomalies, and similar defect reports.
 ---
 
 # Failure Analysis
 
-## When to use
+## Overview
 
-- A single defect report arrives (structured JSON, legacy `report-agent-input/1.0` contract, Markdown, or plain text)
-- A summary test report arrives and must be split into independent defects
-- Existing defects need their severity / priority / component re-evaluated
+Convert one raw report or a summary test report into one or more normalized `Defect` objects that follow the team taxonomy and are ready for ticket filing. Apply the rules below at extraction time; ticket rendering belongs to `report-generation`, and baseline comparison belongs to `regression-analysis`.
 
-## Input detection
+## When to Use
 
-1. **Structured JSON** (`schema_version: defect-report/1.0`): `report_type: single` + `defect`, or `report_type: summary` + `defects[]`; a JSON object with a top-level `title` is also treated as a single defect
-2. **Legacy contract** `report-agent-input/1.0`: mapped to one defect from `case_snapshot` / `final_disposition` / `evidence_registry` / `stages`
-3. **Free-form text / Markdown**:
-   - Summary: split on `## Defect N: <title>` (or `### 1. ...`) headings
-   - Single: the first heading line becomes the title
+- A single defect report arrives as structured JSON (`schema_version: defect-report/1.0`), legacy `report-agent-input/1.0`, Markdown, or plain text.
+- A summary test report arrives and must be split into independently actionable defects.
+- A benchmark comparison produced a `RegressionVerdict` that must be mapped to a `Defect` (handoff from `regression-analysis`).
 
-## Output shape (Defect)
+## Authority
 
-| Field | Description |
-|---|---|
-| `report_type` | `single_defect` / `test_summary` |
-| `report_id` | Explicit report id from the source; otherwise `auto-<sha256(input)[:12]>` |
-| `title` | Concise defect title in the report's language, without numbering prefixes like "Defect 1:" |
-| `description` | Symptom and impact summary (markdown); never invent facts |
-| `severity` | Severity as written in the report (P0-P5 / critical / major / ...) |
-| `priority` | Plane priority (see mapping table) |
-| `component` / `platform` / `environment` / `test_tool` / `testcase` | Extracted from the report; empty when missing |
-| `steps_to_reproduce` / `expected` / `actual` / `evidence` | Extract what the report states; empty when missing |
-| `labels` | 2-5 topical tags |
-| `source_ref` | Reference id or link from the report (e.g. RSL-41313, CI run #123) |
+Team workflow, label taxonomy, issue types, title conventions, ticket templates, and regression thresholds live in `docs/ticket-management-best-practices.md`. This skill applies them at extraction time. Code authority: `harness/langchain/src/report_agent/models.py`, `ingest.py`, `defects.py`, `dedupe.py`, and `mock_llm.py`.
+
+## Workflow
+
+1. **Detect the input format**:
+   - Structured JSON (`schema_version: defect-report/1.0`): `report_type: single` + `defect`, or `report_type: summary` + `defects[]`; a JSON object with a top-level `title` is also treated as a single defect.
+   - Legacy contract `report-agent-input/1.0`: map `case_snapshot` / `final_disposition` / `evidence_registry` / `stages` to one defect.
+   - Free-form text / Markdown: split summary reports on `## Defect N: <title>` (or `### 1. ...`) headings; for a single report the first heading line becomes the title.
+2. **Split by granularity** (see Rules) so each output entry is one independently actionable problem.
+3. **Extract fields** using [references/output-contract.md](references/output-contract.md) as the field reference and [assets/defect-output.example.json](assets/defect-output.example.json) as the output template.
+4. **Classify** the defect with exactly one `issue_type`.
+5. **Derive the failure signature**; the title is presentation only.
+6. **Map severity to canonical priority**; an explicit priority in the report wins.
+7. **Run the quality checklist** before emitting the result.
 
 ## Rules
 
-- Do not merge distinct defects and do not drop any; a defect that appears multiple times is emitted once
-- Never invent facts; leave missing fields empty instead of guessing
-- Summary reports (`test_summary`) also carry `summary`: an overview of the report / test run
-- Severity -> Plane priority mapping (an explicit `priority` in the report wins):
+### Granularity: one independently actionable problem per ticket
 
-| Report severity | Plane priority |
+- One script/tool breaking many jobs -> ONE entry; list the affected jobs or scope in `description` or `evidence`.
+- One framework defect affecting multiple models -> ONE primary entry listing the affected models.
+- One model with independent failures in two frameworks -> separate entries.
+- One model with two independent defects -> separate entries.
+- Identical occurrences collapse to one entry; never drop a distinct defect.
+
+### Classification (hard constraint)
+
+`issue_type` MUST be exactly one of: `performance-regression`, `functional-failure`, `accuracy-regression`, `script-error`, `infrastructure`, `environment`, `flaky-test`, `investigation`, `improvement`, `task`. Use `investigation` when the evidence is inconclusive; revise it during triage.
+
+- The pipeline adds `type:<issue_type>` and `source:agent` itself. Do NOT emit `type:` or `source:` labels in `labels`.
+- A report-supplied `type:*` label is ignored, except that the first valid `type:*` label promotes to `issue_type` when `issue_type` is unset; `source:*` labels are dropped.
+- Enforced in code by `models.IssueType` and `defects._split_reserved_labels`.
+
+### Identity: signature first, title is presentation
+
+`signature` is deterministic, lower-case, and pipe-separated (` | `, `dedupe.SIGNATURE_SEPARATOR`), never containing volatile values (build ids, dates, percentages, timestamps). An explicit signature in the report always wins.
+
+Signature grammar (`dedupe.derive_signature`):
+- With testcase: `<issue_type> | <test_tool> | <testcase> | <component> | <platform>`
+- Without testcase: `<issue_type> | <test_tool> | <component> | <platform> | <error phrase>`
+  - `<error phrase>` = quoted/backticked error text from `actual` / `evidence`, or the cleaned first evidence line (bracketed tags, numeric ids, and log prefixes stripped; at most 8 words).
+- When `issue_type` is unset it defaults to `investigation`; keep classification consistent across recurring reports because derived signatures include it.
+- With neither a testcase nor an error phrase, leave `signature` empty and let the title-hash fallback apply.
+- A derived signature always carries a discriminating segment (testcase or error phrase), so distinct defects in the same component/platform never collide.
+
+Examples:
+- `script-error | benchmark_parser.py | KeyError | output_throughput`
+- `performance-regression | vllm | llama-3.1-70b | mi300x | fp16 | tp8 | workload-profile | throughput | release-branch`
+- `functional-failure | igt | igt@gem_reload | gpu / vcn | navi48-14`
+- `functional-failure | display / ipkvm | navi48-09 | no displays connected`
+
+Fingerprint derivation order (`dedupe.defect_fingerprint`): `signature` (explicit or derived) -> `test_tool | testcase | component | platform` -> `sha256(normalized title | component | platform)[:12]`. Normalization = NFKC + lowercase + strip punctuation + collapse whitespace.
+
+Dedupe threshold: same fingerprint/signature = confirmed duplicate; title similarity >= 0.82 (default, `DEDUPE_SIMILARITY_THRESHOLD`) with compatible component/platform = probable duplicate. Follow-up actions are defined in `regression-analysis` and `report-generation`.
+
+### Priority (severity -> canonical ticket priority)
+
+An explicit `priority` in the report wins. Unknown severity maps to `none` (impact unknown) — never guess a higher priority.
+
+| Report severity | Ticket priority |
 |---|---|
 | P0 / critical / blocker / urgent / sev0 | urgent |
 | P1 / high / major / sev1 | high |
 | P2 / medium / normal / moderate / sev2 | medium |
 | P3 / low / minor / sev3 | low |
-| P4 / trivial / P5 / none | low / none |
-| Unknown | medium (default) |
+| P4 / trivial | low |
+| P5 / none | none |
+| Unknown / missing | none |
 
-- Fingerprint: `sha256(normalized title | component | platform)[:12]`; normalization = NFKC + lowercase + strip punctuation + collapse whitespace
-- Dedupe hint: an existing ticket with the same fingerprint, or title similarity >= threshold (default 0.82) without component/platform conflict, is treated as a duplicate (follow-up actions are defined in `regression-analysis` and `report-generation`)
+### Title (hard constraint)
 
-## Quality checklist
+- Max 160 characters; whitespace collapsed; leading numbering prefixes such as `Defect 1:` / `1.` stripped (`defects.TITLE_MAX_LEN`, `defects._clean_title`).
+- LLM CI reports use `[Framework or system][GPU or component] Observed problem`, for example `[vLLM][MI300X] Llama-3.1-70B throughput drops by 15%`.
+- Other domains keep the report's original language; never use the title as dedupe identity.
 
-- [ ] Every independent defect in a summary report has its own entry
-- [ ] Titles have no numbering prefixes or stray whitespace
-- [ ] `priority` is consistent with `severity`
-- [ ] Evidence contains only logs / report ids that appear in the source
-- [ ] `report_id` is stable (repeated analysis of the same input yields the same id)
+### Labels and other fields
 
-## Reference implementation
+- `labels`: 2-5 short topical tags grounded in the report; at most 5 are kept (`defects.MAX_LABELS`). Classification lives in `issue_type`, not in tags; never emit `type:*` / `source:*` or pipeline-managed labels.
+- `test_config` only contains values the report states, using canonical keys: `model`, `framework`, `framework_version`, `rocm_version`, `hardware`, `gpu_count`, `precision`, `tensor_parallelism`, `batch_size`, `input_length`, `output_length`, `concurrency`, `docker_image`, `commit_sha`.
+- `regression_info` keys: `last_known_good_build`, `first_known_bad_build`, `regression_threshold`, `reproduction_rate`, `number_of_runs`.
+- `performance_metrics` rows: `metric`, `baseline`, `current`, `change`, `status`, `degradation`.
+- Never invent facts; leave missing fields empty instead of guessing. Evidence contains only logs / report ids / links that appear in the source.
+- Summary reports (`test_summary`) also carry `summary`: an overview of the report or test run.
+- Offline mock mode parses free-form text with a constrained Markdown grammar (`- Key: value` metadata lines, `Steps:/Expected:/Actual:/Evidence:` blocks, `## Defect N: <title>` sections); arbitrary prose requires a real model.
 
-- `harness/langchain/src/report_agent/ingest.py`: structured input and legacy contract parsing
-- `harness/langchain/src/report_agent/defects.py`: priority mapping and label cleanup
-- `harness/langchain/src/report_agent/llm.py` / `mock_llm.py`: extraction prompt and offline rule-based extractor
+## Quality Checklist
+
+- [ ] Every independently actionable problem has its own entry; nothing dropped.
+- [ ] `issue_type` is exactly one valid value (default `investigation`).
+- [ ] Titles have no numbering prefixes or stray whitespace; LLM CI titles follow `[Framework][GPU] ...`.
+- [ ] `signature` is deterministic, contains no volatile values, and is filled whenever the report names a failing testcase or an error phrase.
+- [ ] `priority` is consistent with `severity` per the table; unknown severity -> `none`.
+- [ ] `labels` contain no `type:` / `source:` entries and are at most 5.
+- [ ] `test_config` only contains stated values with canonical keys.
+- [ ] Evidence contains only logs / report ids that appear in the source.
+- [ ] `report_id` is stable (repeated analysis of the same input yields the same id).
+
+## Resources
+
+- [references/output-contract.md](references/output-contract.md): full `Defect` field contract and extraction notes.
+- [assets/defect-output.example.json](assets/defect-output.example.json): normalized `Defect` JSON template.
+- Reference implementation: `harness/langchain/src/report_agent/ingest.py` (input and legacy parsing), `defects.py` (title/label/priority normalization, reserved labels), `dedupe.py` (signature and fingerprint), `llm.py` / `mock_llm.py` (extraction prompt and offline extractor), `regression.py` (verdict-to-defect mapping).

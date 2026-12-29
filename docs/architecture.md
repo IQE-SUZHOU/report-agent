@@ -39,7 +39,7 @@ Design trade-off: the LLM handles understanding (extracting defects, splitting s
 
 ## Dedupe & idempotency rules
 
-Every defect has a deterministic fingerprint: `sha256(normalized title | component | platform)[:12]`, embedded as an HTML comment in the ticket description (`<!-- report-agent:fp=...;report_id=... -->`). Matching order:
+Every defect has a deterministic identity: a failure signature when present — explicit, or derived at extraction/normalization from the failing testcase or the error phrase (`issue_type | test_tool | testcase | component | platform`, or `... | error phrase` without a testcase) — otherwise the test tuple `test_tool | testcase | component | platform`, otherwise the normalized title fallback. The identity is hashed to a 12-char fingerprint (`sha256(identity)[:12]` for signatures/test tuples, or `sha256(normalized title | component | platform)[:12]`) and embedded as an HTML comment in the ticket description (`<!-- report-agent:fp=...;report_id=... -->`). Titles are presentation only — hiding volatile words (build ids, dates, percentages) in the signature keeps dedupe stable across rewording and languages. Matching order:
 
 1. Local fingerprint index (SQLite `ticket_links`) finds a previously filed ticket -> candidate
 2. Ticket title search finds similar tickets -> candidates
@@ -57,6 +57,21 @@ When a duplicate is found:
 
 Otherwise a new ticket is created -> `created` -> a review record is generated. A single failing defect (e.g. Plane error) is marked `failed` without affecting the other defects.
 
+## Issue types, labels & templates
+
+Each defect carries one `issue_type` from the team taxonomy in `docs/ticket-management-best-practices.md` §2 (default `investigation`). Filing adds pipeline labels `report-agent`, `needs-review`, `source:agent`, `type:<issue_type>` plus the defect's own labels. Label namespaces `type:` and `source:` are pipeline-managed: a report-supplied `type:*` may only promote to `issue_type` at ingestion when unset, `source:*` is dropped, and managed labels (`Settings.managed_labels()`) can never be injected by a report.
+
+`render.build_description_html` selects a template from `issue_type` (`render.TEMPLATE_BY_ISSUE_TYPE`):
+
+| `issue_type` | Template |
+|---|---|
+| `performance-regression`, `accuracy-regression` | A: Summary / Test Configuration / Performance Comparison / Regression Information / ... |
+| `functional-failure`, `flaky-test` | B: Summary / Environment / Steps / Expected / Actual / Evidence / Source |
+| `script-error`, `infrastructure`, `environment`, `improvement`, `task` | C: Summary / Affected Component / Steps / Expected Behaviour / Actual Behaviour / Evidence / Source |
+| `investigation` / unset | generic Defect Report |
+
+The exact section contracts live in `skills/report-generation/SKILL.md`, with copyable templates in `skills/report-generation/assets/` and the rendering contract in `skills/report-generation/references/`.
+
 ## Human review (async, non-blocking)
 
 New tickets automatically carry `report-agent` + `needs-review` labels and a `pending` review record (`review_id` appears in the run outcome). The automated flow ends there and never waits for a person.
@@ -66,6 +81,20 @@ New tickets automatically carry `report-agent` + `needs-review` labels and a `pe
 - `reject`: move the ticket to `Cancelled`, remove `needs-review`, add `review-rejected`, append a comment
 
 Review actions only touch **already-created** tickets. Review state and audit info live in SQLite (`reviews` table) and are mirrored as Plane comments.
+
+Every audit comment carries `<!-- report-agent-review:review_id=...;action=...;key=... -->` and a change list (old -> new values). `approve` / `reject` use key `decided`; `edit` uses a hash of the change list. The comment is appended only when no comment with the same `(review_id, action, key)` exists, so retrying an action after a partial failure does not duplicate comments (`edit` with different content still adds a new audit comment).
+
+## Regression analysis
+
+`harness/langchain/src/report_agent/regression.py` implements the `regression-analysis` skill:
+
+- `compare_benchmarks(baseline, candidate)` -> `RegressionVerdict` with pairing/comparability gates, reliability criteria (run status, errored requests), tiered thresholds (5% warning / 10% regression / 20% alert, mirroring best-practices §9), KV-cache flag, attribution diff (`changed_items` / `ruled_out_items`), verification steps and signature
+- `verdict_to_defect(...)` maps a `regression` verdict to a Template A defect (issue_type `performance-regression`, `test_config`, `performance_metrics`, `regression_info`); `no_regression` / `inconclusive` are never filed
+
+```bash
+report-agent regression examples/ai_benchmark/benchmark-summary-1019.json examples/ai_benchmark/benchmark-summary-1021.json
+report-agent regression <baseline> <candidate> --file   # files a ticket only when the verdict is regression
+```
 
 ## HTTP API
 
@@ -100,6 +129,7 @@ report-agent edit <review_id> ...      # correct a pending ticket
 report-agent approve <review_id> [--reviewer --note --title --priority --description-file]
 report-agent reject <review_id> [--reviewer --note]
 report-agent issues                    # list Plane tickets
+report-agent regression <baseline> <candidate> [--file] [--json]
 report-agent serve [--host --port]
 
 # ticket-adapter
@@ -116,7 +146,7 @@ Environment variables or root `.env` (template: `harness/langchain/configs/.env.
 - Model: `LLM_MODE` (`auto` / `mock` / `openai`), `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_EXTRA_BODY` (JSON passed through, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` for local Qwen3 reasoning models)
 - Ticket adapter: `TICKET_PLATFORM` (`plane` today), `TICKET_API_KEY`, `TICKET_BASE_URL`, `TICKET_DEFAULT_STATE`
 - Plane backend: `PLANE_BACKEND` (`mock` / `http`), `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, `PLANE_PROJECT_IDENTIFIER`, `PLANE_WEB_URL`
-- Storage & dedupe: `DB_PATH`, `PLANE_MOCK_STORE`, `AGENT_LABEL`, `REVIEW_PENDING_LABEL`, `REVIEW_APPROVED_LABEL`, `REVIEW_REJECTED_LABEL`, `DEDUPE_SIMILARITY_THRESHOLD`
+- Storage & dedupe: `DB_PATH`, `PLANE_MOCK_STORE`, `AGENT_LABEL`, `AGENT_SOURCE_LABEL`, `REVIEW_PENDING_LABEL`, `REVIEW_APPROVED_LABEL`, `REVIEW_REJECTED_LABEL`, `DEDUPE_SIMILARITY_THRESHOLD`
 
 Real mode uses `ChatPromptTemplate | ChatOpenAI.with_structured_output(ExtractionResult)` (LangChain LCEL); offline mode swaps in a `RunnableLambda` rule-based extractor at the same position, keeping the chain shape identical. Real Plane field mapping is isolated in `tools/ticket-adapter/src/ticket_adapter/plane/http.py`.
 

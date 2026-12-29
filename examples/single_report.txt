@@ -1,6 +1,7 @@
 Defect Report: amdgpu ring timeout during suspend stress test
 
 Severity: P1
+Type: functional-failure
 Component: GPU / RLC
 Platform: Navi48-11
 Environment: Ubuntu 24.04, kernel 6.8.0-45, ROCm 6.3

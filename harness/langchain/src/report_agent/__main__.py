@@ -9,6 +9,7 @@ from .agent import ReportAgent
 from .ingest import InputError
 from .models import Priority, ReviewItem, RunResult
 from ticket_adapter import TicketError, build_backend
+from .regression import compare_benchmarks, verdict_to_defect
 from .reviews import ReviewEdits, ReviewError, ReviewService
 from .settings import Settings
 from .store import Store
@@ -172,6 +173,67 @@ def _cmd_reject(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _print_verdict(verdict) -> None:
+    print(f"verdict: {verdict.verdict}  confidence: {verdict.confidence}  comparable: {verdict.comparable}")
+    if verdict.summary:
+        print(f"summary: {verdict.summary}")
+    for row in verdict.metric_table:
+        print(f"  [{row.status}] {row.metric}: {row.baseline} -> {row.current} ({row.change})")
+    sections = (
+        ("comparability", verdict.comparability_issues),
+        ("reliability", verdict.reliability_issues),
+        ("changed", verdict.changed_items),
+        ("ruled out", verdict.ruled_out_items),
+        ("evidence", verdict.supporting_evidence),
+        ("verify", verdict.verification_steps),
+    )
+    for label, items in sections:
+        for item in items:
+            print(f"  {label}: {item}")
+    if verdict.signature:
+        print(f"signature: {verdict.signature}")
+
+
+def _regression_report_id(baseline: dict, candidate: dict, baseline_path: str, candidate_path: str) -> str:
+    baseline_id = str((baseline.get("testMetadata") or {}).get("id") or Path(baseline_path).stem)
+    candidate_id = str((candidate.get("testMetadata") or {}).get("id") or Path(candidate_path).stem)
+    return f"regression-{baseline_id}-vs-{candidate_id}"
+
+
+def _cmd_regression(args: argparse.Namespace, settings: Settings) -> int:
+    baseline_path = Path(args.baseline)
+    candidate_path = Path(args.candidate)
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
+    verdict = compare_benchmarks(
+        baseline, candidate, baseline_ref=str(baseline_path), candidate_ref=str(candidate_path)
+    )
+    if not args.file:
+        if args.json:
+            _print_json(verdict)
+        else:
+            _print_verdict(verdict)
+        return 0
+    defect = verdict_to_defect(
+        verdict, baseline, candidate, baseline_ref=str(baseline_path), candidate_ref=str(candidate_path)
+    )
+    if defect is None:
+        print(f"no ticket filed: verdict is {verdict.verdict}")
+        return 0
+    payload = {
+        "report_type": "single",
+        "report_id": _regression_report_id(baseline, candidate, str(baseline_path), str(candidate_path)),
+        "source": "regression-analysis",
+        "defect": defect.model_dump(),
+    }
+    result = ReportAgent(settings).run(payload=payload)
+    if args.json:
+        _print_json(result)
+    else:
+        _print_run(result)
+    return 0 if result.counts.get("failed", 0) == 0 else 1
+
+
 def _cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
     import uvicorn
 
@@ -249,6 +311,14 @@ def build_parser() -> argparse.ArgumentParser:
     issues = sub.add_parser("issues", help="list tickets in Plane (mock or real)")
     issues.add_argument("--json", action="store_true")
 
+    regression = sub.add_parser(
+        "regression", help="compare two benchmark summaries; optionally file a regression ticket"
+    )
+    regression.add_argument("baseline", help="baseline benchmark-summary JSON")
+    regression.add_argument("candidate", help="candidate benchmark-summary JSON")
+    regression.add_argument("--file", action="store_true", help="file a defect ticket when the verdict is regression")
+    regression.add_argument("--json", action="store_true")
+
     serve = sub.add_parser("serve", help="start the HTTP API (uvicorn)")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
@@ -266,6 +336,7 @@ _COMMANDS = {
     "edit": _cmd_edit,
     "reject": _cmd_reject,
     "issues": _cmd_issues,
+    "regression": _cmd_regression,
     "serve": _cmd_serve,
 }
 
@@ -275,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     try:
         return _COMMANDS[args.command](args, settings)
-    except (InputError, ReviewError, TicketError, OSError) as exc:
+    except (InputError, ReviewError, TicketError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

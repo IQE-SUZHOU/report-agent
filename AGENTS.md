@@ -6,7 +6,7 @@ This repository turns defect reports and summary test reports into Plane defect 
 
 - `harness/langchain/`: LangChain Report Agent (Python package `report_agent`, CLI `report-agent` + FastAPI); standalone uv project with its own `uv.lock` and `.venv`
 - `tools/ticket-adapter/`: platform-neutral ticket adapter (Python package `ticket_adapter`, CLI `ticket-adapter`; Plane backend today, Jira / Azure DevOps planned); standalone uv project with its own `uv.lock` and `.venv`, depended on by the harness
-- `skills/`: business skill docs (failure-analysis / regression-analysis / report-generation)
+- `skills/`: business skill docs (failure-analysis / regression-analysis / report-generation); each is a standard skill package with `SKILL.md` plus optional `references/` and `assets/` (templates / output examples)
 - `tools/ticket-adapter/skills/`: tool usage skill (ticket-management)
 - `invoker/`: Jenkins fetching & scheduling service (placeholder, not implemented yet)
 - `harness/plugins/`: custom plugins (placeholder)
@@ -79,7 +79,9 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 
 - Offline by default: `LLM_MODE=mock` + `PLANE_BACKEND=mock` runs the entire flow; tests and CI must never call intranet or external services
 - Configuration: root `.env` (gitignored); template in `harness/langchain/configs/.env.example`; never commit secrets or print them in tests/logs
-- Business rules live in `skills/**/SKILL.md`; update the matching SKILL doc when behavior changes
+- Business rules live in `skills/**/SKILL.md` and its bundled `references/` / `assets/`; update the matching SKILL doc and bundled templates when behavior changes
+- `docs/ticket-management-best-practices.md` is the authority for the team workflow, label taxonomy, issue types, title conventions, ticket templates, priority criteria and regression thresholds; the three business skills apply it and must stay consistent with the code. `harness/langchain/tests/test_skill_contract.py` guards this drift — update it when rules change
+- Identity/dedupe: `signature` (or the `test_tool | testcase | component | platform` tuple) is the dedupe identity; the title is presentation only. Pipeline-managed label namespaces `type:` / `source:` and managed labels (`Settings.managed_labels()`) are never accepted from reports
 - Dedupe/idempotency relies on `<!-- report-agent:fp=... -->` markers in ticket descriptions and `<!-- report-agent-comment:... -->` in comments; do not remove them
 - Review is an async side path: filing must never wait for review; review actions only touch already-created tickets
 - Dependencies: each uv-managed project owns its env and lockfile. Edit the component's `pyproject.toml`, run `make lock` (or `uv lock` inside the component), commit its `uv.lock`; `make bootstrap` reconciles each component's own `.venv` (source edits are live via editable installs). The harness pulls in ticket-adapter as an editable path dependency, never the reverse

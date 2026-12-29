@@ -55,7 +55,7 @@ report-agent/
 |---|---|
 | `harness/langchain` | Input detection -> LangChain extraction -> normalization & fingerprinting -> dedupe -> create/comment tickets via ticket-adapter -> enqueue async review; exposes CLI (`report-agent`) and FastAPI |
 | `tools/ticket-adapter` | Platform-neutral ticket operations behind a `TicketBackend` interface: projects, tickets (search / create / update / comment), labels, states. Plane backend today (mock / http REST v1); Jira / Azure DevOps planned. CLI (`ticket-adapter`), wheel, or standalone binary (`make ticket-adapter`); depended on by the harness |
-| `skills/` | Business skill docs: failure analysis, regression analysis & root-cause hints, ticket/comment output conventions |
+| `skills/` | Business skill packages (failure analysis, regression analysis & root-cause hints, ticket/comment output conventions): `SKILL.md` plus bundled `references/` and `assets/` templates |
 | `tools/ticket-adapter/skills/` | Tool usage skill: ticket-management CLI reference |
 | `invoker/` | Placeholder: future service for Jenkins fetching & scheduling the harness |
 | `infra/` | Dockerfile and deployment/configuration notes |
@@ -79,6 +79,7 @@ Defaults: `LLM_MODE=mock` (offline rule-based extraction) and `PLANE_BACKEND=moc
 harness/langchain/.venv/bin/report-agent run examples/summary_report.md   # summary report -> one ticket per defect
 harness/langchain/.venv/bin/report-agent reviews --status pending         # pending review queue
 harness/langchain/.venv/bin/report-agent approve <review_id> --reviewer alice --note "ok"
+harness/langchain/.venv/bin/report-agent regression examples/ai_benchmark/benchmark-summary-1019.json examples/ai_benchmark/benchmark-summary-1021.json
 tools/ticket-adapter/.venv/bin/ticket-adapter tickets list                # list tickets (mock or real Plane)
 ```
 

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 
-from .models import ExtractedDefect, ExtractionResult
+from .dedupe import derive_signature
+from .models import ISSUE_TYPES, ExtractedDefect, ExtractionResult
 
 _DEFECT_HEADING_RE = re.compile(
     r"^(?:(?:\d+[\.\)]\s*)?(?:defect|bug|issue)\s*(?:#?\s*\d+)?|\d+[\.\)])\s*[:\-]?\s*(.+)$",
@@ -28,6 +29,25 @@ _META_KEYS = {
     "report id": "report_id",
     "report_id": "report_id",
     "report no": "report_id",
+    "type": "issue_type",
+    "issue type": "issue_type",
+    "issue_type": "issue_type",
+    "signature": "signature",
+    "failure signature": "signature",
+    "model": "tc:model",
+    "framework": "tc:framework",
+    "framework version": "tc:framework_version",
+    "rocm version": "tc:rocm_version",
+    "hardware": "tc:hardware",
+    "gpu count": "tc:gpu_count",
+    "precision": "tc:precision",
+    "tensor parallelism": "tc:tensor_parallelism",
+    "batch size": "tc:batch_size",
+    "input length": "tc:input_length",
+    "output length": "tc:output_length",
+    "concurrency": "tc:concurrency",
+    "docker image": "tc:docker_image",
+    "commit sha": "tc:commit_sha",
 }
 
 _META_LINE_RE = re.compile(r"^\s*[-*]?\s*\*{0,2}([A-Za-z][A-Za-z _-]*?)\*{0,2}\s*:\s*(.+?)\s*$")
@@ -77,6 +97,8 @@ def _parse_section(title: str, body: str) -> ExtractedDefect:
     fields: dict[str, str | None] = {
         "severity": None,
         "priority": None,
+        "issue_type": None,
+        "signature": None,
         "component": None,
         "platform": None,
         "environment": None,
@@ -84,6 +106,7 @@ def _parse_section(title: str, body: str) -> ExtractedDefect:
         "test_tool": None,
         "source_ref": None,
     }
+    test_config: dict[str, str] = {}
     labels: list[str] = []
     steps: list[str] = []
     expected_parts: list[str] = []
@@ -117,7 +140,15 @@ def _parse_section(title: str, body: str) -> ExtractedDefect:
             block = None
             if key == "labels":
                 labels.extend(item for item in _LABEL_SPLIT_RE.split(value) if item)
-            elif key != "report_id":
+            elif key == "report_id":
+                pass
+            elif key.startswith("tc:"):
+                test_config[key.split(":", 1)[1]] = value
+            elif key == "issue_type":
+                candidate = value.strip().lower()
+                if candidate in ISSUE_TYPES:
+                    fields["issue_type"] = candidate
+            else:
                 fields[key] = value
             continue
         head = _match_block_head(line)
@@ -133,19 +164,34 @@ def _parse_section(title: str, body: str) -> ExtractedDefect:
             continue
         prose.append(line.strip())
 
+    actual_text = " ".join(actual_parts) or None
+    signature = fields["signature"]
+    if not signature:
+        signature = derive_signature(
+            issue_type=fields["issue_type"],
+            test_tool=fields["test_tool"],
+            testcase=fields["testcase"],
+            component=fields["component"],
+            platform=fields["platform"],
+            actual=actual_text,
+            evidence=evidence,
+        )
     return ExtractedDefect(
         title=title,
         description="\n".join(prose),
         severity=fields["severity"],
         priority=fields["priority"].strip().lower() if fields["priority"] else None,
+        issue_type=fields["issue_type"],  # type: ignore[arg-type]
+        signature=signature,
         component=fields["component"],
         platform=fields["platform"],
         environment=fields["environment"],
         test_tool=fields["test_tool"],
         testcase=fields["testcase"],
+        test_config=test_config,
         steps_to_reproduce=steps,
         expected=" ".join(expected_parts) or None,
-        actual=" ".join(actual_parts) or None,
+        actual=actual_text,
         evidence=evidence,
         labels=labels,
         source_ref=fields["source_ref"],

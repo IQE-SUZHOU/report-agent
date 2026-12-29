@@ -48,6 +48,10 @@ The guidellm concurrency-search trials (c=8/12/14/15/16) improved in TTFT / ITL 
 - Attribution: the improvement most likely comes from the **newer vLLM (0.32.x dev) + PyTorch nightly** scheduler / kernel / memory-management changes. aiter is disabled in 1021, so the gain is not from aiter. The Python / ROCm / HIP version strings look "lower", but they come from a different build lineage (official vllm rocm10 image vs pytorch-nightly image) and cannot be compared by version number alone.
 - Minor non-regression change: available KV cache 37.0 -> 36.72 GiB (-0.8%, 1.067M -> 1.059M tokens), negligible and did not affect optimal concurrency; it reflects a slightly different memory footprint of the new stack, not a regression.
 
+## Automated verdict
+
+`report-agent regression examples/ai_benchmark/benchmark-summary-1019.json examples/ai_benchmark/benchmark-summary-1021.json` returns `verdict: no_regression` with `confidence: low` (floating `pytorch-nightly-latest` image; trial-level `successful_requests` differ at concurrency `[12, 14, 15, 16]`), the metric table above (all main metrics `improved`), attribution (`changed_items`: image, software stack, `extra`; `ruled_out_items`: `hardwareConfigs`, `softwareConfigs`, `commands`, `parameters`) and verification steps (pin the image, rerun, isolate variables). Thresholds follow `docs/ticket-management-best-practices.md` §9 (3% record / 5% warning / 10% regression / 20% alert). A `regression` verdict can be filed as a Template A ticket with `--file`.
+
 ## Data limitations
 
 - In the guidellm concurrency-search trials, 1019 finished only 90/100 requests within the 120 s probe window (c=12-16) while 1021 finished 100/100, so trial-level throughput / rps are not perfectly comparable (the main c=15 bench uses a fixed 150 prompts and is directly comparable, with the same direction).

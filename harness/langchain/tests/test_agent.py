@@ -1,5 +1,7 @@
 from report_agent.agent import ReportAgent
-from report_agent.render import parse_marker
+from report_agent.defects import to_defect
+from report_agent.models import ExtractedDefect, MetricComparison
+from report_agent.render import build_description_html, parse_marker
 from ticket_adapter import build_backend
 
 from conftest import EXAMPLES
@@ -31,7 +33,14 @@ def test_single_json_creates_ticket_and_review(settings):
     assert ticket.title == "GPU reset fails with SMU timeout on Navi48-14"
     assert ticket.priority == "high"
     assert ticket.state == "Backlog"
-    assert set(ticket.labels) == {"report-agent", "needs-review", "smu", "gpu-reset"}
+    assert set(ticket.labels) == {
+        "report-agent",
+        "needs-review",
+        "source:agent",
+        "type:functional-failure",
+        "smu",
+        "gpu-reset",
+    }
     assert "<h3>Steps to Reproduce</h3>" in ticket.description_html
     marker = parse_marker(ticket.description_html)
     assert marker is not None and marker.report_id == "DR-2026-1210-01"
@@ -169,3 +178,163 @@ def test_one_failing_defect_does_not_abort_run(settings):
     assert all(outcome.action == "failed" and "ticket backend unavailable" in outcome.error for outcome in result.outcomes)
     stored = agent.store.get_run(result.run_id)
     assert stored is not None and stored.counts["failed"] == 3
+
+
+def test_report_supplied_reserved_labels_never_override_pipeline(settings):
+    agent = ReportAgent(settings)
+    result = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-SPOOF",
+            "defect": {
+                "title": "Parser crashes on output_throughput key",
+                "issue_type": "script-error",
+                "labels": [
+                    "reviewed",
+                    "needs-review",
+                    "type:task",
+                    "type:functional-failure",
+                    "source:manual",
+                    "framework:vllm",
+                ],
+            },
+        }
+    )
+    assert result.counts["created"] == 1
+    ticket = agent.backend.list_tickets()[0]
+    assert set(ticket.labels) == {
+        "report-agent",
+        "needs-review",
+        "source:agent",
+        "type:script-error",
+        "framework:vllm",
+    }
+
+
+def test_untyped_defect_defaults_to_investigation_label(settings):
+    agent = ReportAgent(settings)
+    agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-UNTYPED",
+            "defect": {"title": "Unexplained failure during smoke test"},
+        }
+    )
+    ticket = agent.backend.list_tickets()[0]
+    assert "type:investigation" in ticket.labels
+    assert ticket.priority == "none"
+
+
+def test_reworded_title_same_testcase_matches_via_derived_signature(settings):
+    agent = ReportAgent(settings)
+    first = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-SIG-A",
+            "defect": {
+                "title": "GPU reload fails with VCN IB self-test timeout",
+                "issue_type": "functional-failure",
+                "test_tool": "IGT",
+                "testcase": "igt@gem_reload",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            },
+        }
+    )
+    second = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-SIG-B",
+            "defect": {
+                "title": "VCN reload timeout during module unload",
+                "issue_type": "functional-failure",
+                "test_tool": "IGT",
+                "testcase": "igt@gem_reload",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            },
+        }
+    )
+    assert first.outcomes[0].action == "created"
+    assert second.outcomes[0].action == "duplicate_commented"
+    assert "same fingerprint" in (second.outcomes[0].detail or "")
+    assert len(agent.backend.list_tickets()) == 1
+
+
+def test_distinct_defects_same_component_do_not_collide(settings):
+    agent = ReportAgent(settings)
+    base = {"issue_type": "functional-failure", "component": "Display / IPKVM", "platform": "Navi48-09"}
+    first = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-DISP-1",
+            "defect": {
+                **base,
+                "title": "IPKVM shows no display output",
+                "actual": 'Jarvis report shows "No displays connected"',
+            },
+        }
+    )
+    second = agent.run(
+        payload={
+            "report_type": "single",
+            "report_id": "R-DISP-2",
+            "defect": {
+                **base,
+                "title": "IPKVM link training fails after resume",
+                "actual": 'Jarvis report shows "Link training failed"',
+            },
+        }
+    )
+    assert first.outcomes[0].action == "created"
+    assert second.outcomes[0].action == "created"
+    assert len(agent.backend.list_tickets()) == 2
+
+
+def test_templates_follow_issue_type():
+    perf = to_defect(
+        ExtractedDefect(
+            title="[vLLM][MI300X] Qwen3-9B TTFT degrades by 15%",
+            description="TTFT increased against the baseline.",
+            issue_type="performance-regression",
+            test_config={"model": "Qwen3-9B", "docker_image": "rocm/vllm:1"},
+            performance_metrics=[
+                MetricComparison(
+                    metric="median_ttft_ms (c=15)",
+                    baseline="1000",
+                    current="1150",
+                    change="+15.0%",
+                    status="regression",
+                    degradation=15.0,
+                )
+            ],
+            regression_info={"last_known_good_build": "1019", "number_of_runs": "1"},
+            evidence=["baseline: 1019.json"],
+        )
+    )
+    html = build_description_html(perf, report_id="R-PERF", report_type="single_defect")
+    assert "<h2>Summary</h2>" in html
+    for heading in ("Test Configuration", "Performance Comparison", "Regression Information", "Evidence", "Source"):
+        assert f"<h3>{heading}</h3>" in html
+    assert "Docker Image" in html
+    assert "median_ttft_ms (c=15)" in html
+
+    func = to_defect(
+        ExtractedDefect(title="GPU reset fails", issue_type="functional-failure", expected="ok", actual="timeout")
+    )
+    html_b = build_description_html(func, report_id="R-FUNC", report_type="single_defect")
+    assert "<h2>Summary</h2>" in html_b
+    assert "<h3>Expected Result</h3>" in html_b
+    assert "<h3>Actual Result</h3>" in html_b
+
+    script = to_defect(
+        ExtractedDefect(
+            title="Parser fails on missing key",
+            issue_type="script-error",
+            component="CI / Benchmark",
+            test_tool="benchmark_parser.py",
+        )
+    )
+    html_c = build_description_html(script, report_id="R-SCRIPT", report_type="single_defect")
+    assert "<h3>Affected Component</h3>" in html_c
+    assert "benchmark_parser.py" in html_c

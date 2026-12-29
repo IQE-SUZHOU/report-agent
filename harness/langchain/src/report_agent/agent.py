@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from .defects import clean_labels, to_defect
+from .defects import clean_labels, effective_issue_type, is_reserved_label, to_defect
 from .dedupe import match_duplicate
 from .ingest import InputError, RawInput, load_raw, parse_structured
 from .llm import build_extraction_chain
@@ -167,7 +167,17 @@ class ReportAgent:
                 index, defect, issue, "duplicate_commented", f"matched {issue.key}: {reason}"
             )
 
-        labels = clean_labels([self.settings.agent_label, self.settings.review_pending_label, *defect.labels])
+        managed = self.settings.managed_labels()
+        own_labels = clean_labels([label for label in defect.labels if not is_reserved_label(label)], exclude=managed)
+        labels = clean_labels(
+            [
+                self.settings.agent_label,
+                self.settings.review_pending_label,
+                self.settings.agent_source_label,
+                f"type:{effective_issue_type(defect)}",
+                *own_labels,
+            ]
+        )
         description_html = build_description_html(
             defect, report_id=report.report_id, report_type=report.report_type, source=report.source
         )

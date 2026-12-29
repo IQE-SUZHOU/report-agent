@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     db_path: Path = PROJECT_ROOT / "data" / "report_agent.db"
 
     agent_label: str = "report-agent"
+    agent_source_label: str = "source:agent"
     review_pending_label: str = "needs-review"
     review_approved_label: str = "reviewed"
     review_rejected_label: str = "review-rejected"
@@ -50,6 +51,7 @@ class Settings(BaseSettings):
     def managed_labels(self) -> set[str]:
         return {
             self.agent_label.casefold(),
+            self.agent_source_label.casefold(),
             self.review_pending_label.casefold(),
             self.review_approved_label.casefold(),
             self.review_rejected_label.casefold(),

@@ -32,7 +32,7 @@ Single defect: `report_type: "single"` + `defect`; summary: `report_type: "summa
 }
 ```
 
-Full example: `examples/single_defect.json`. All fields except `title` are optional; when `priority` is omitted it is derived deterministically from `severity` (P0/critical -> urgent, P1/high -> high, P2/medium -> medium, P3/low -> low, unknown -> medium).
+Full example: `examples/single_defect.json`. All fields except `title` are optional; when `priority` is omitted it is derived deterministically from `severity` (P0/critical -> urgent, P1/high -> high, P2/medium -> medium, P3/low -> low, unknown -> `none`). Optional classification and identity fields: `issue_type` (one of the best-practices §2 types; default `investigation`), `signature` (deterministic failure signature used for dedupe identity), `test_config` (dict of structured test configuration), `performance_metrics` (list of `{metric, baseline, current, change, status, degradation}`), `regression_info` (dict such as `last_known_good_build`).
 
 Summary report shape:
 
@@ -56,7 +56,7 @@ Compatible with the previous `report_agent_inputs/*.json` format (`case_snapshot
 ## 3. Free-form text / Markdown
 
 - **Summary report**: sections headed `## Defect N: <title>` (or `### 1. ...`). Inside a section:
-  - Metadata lines: `- Severity: P1`, `- Component: ...`, `- Platform: ...`, `- Environment: ...`, `- Testcase: ...`, `- Test tool: ...`, `- Labels: a, b`, `- Reference: ...`
+  - Metadata lines: `- Severity: P1`, `- Type: functional-failure`, `- Component: ...`, `- Platform: ...`, `- Environment: ...`, `- Testcase: ...`, `- Test tool: ...`, `- Labels: a, b`, `- Reference: ...`, `- Signature: ...`, structured test configuration (`- Model: ...`, `- Framework: ...`, `- ROCm Version: ...`, `- Docker Image: ...`, ...)
   - Content blocks: `Steps:`, `Expected:`, `Actual:`, `Evidence:`
   - Report header: `- Report ID: ...`, `- Result: ...`
   - Examples: `examples/summary_report.md`, `examples/followup_report.md`

@@ -45,6 +45,8 @@ Add applicable labels from the following groups. Record symptoms separately from
 | Follow-up | `needs-reproduction`, `needs-verification` |
 | Creator (choose one) | `source:agent`, `source:manual` |
 
+Report Agent adds `type:<issue_type>` (the one primary type) and `source:agent` automatically at filing time; the extraction skills never emit `type:` or `source:` labels themselves.
+
 ## 3. Decide where information belongs
 
 | Location | Information |
@@ -70,6 +72,8 @@ Use `[Framework or system][GPU or component] Observed problem`. Include the mode
 [Infra][Jenkins] GPU worker becomes unavailable during testing
 [Infra][Docker] Worker fails to pull the ROCm container image
 ```
+
+Report Agent uses this title convention for LLM CI reports; for other test domains the concise original-language title is acceptable. Ticket identity for deduplication comes from the failure signature (§8), never from the title.
 
 ## 5. Choose a description template
 
@@ -296,6 +300,8 @@ script-error | benchmark_parser.py | KeyError | output_throughput
 performance-regression | vllm | llama-3.1-70b | mi300x | fp16 | tp8 | workload-profile | throughput | release-branch
 ```
 
+Report Agent fills the signature deterministically when a report does not state one: from the failing testcase, or from the quoted error phrase / cleaned first evidence line. The signature always carries a discriminating segment (testcase or error phrase), so distinct defects in the same component/platform never collapse.
+
 Compare the evidence and likely causes before updating a candidate. Report Agent can assess semantic similarity. A matching title alone is insufficient to merge tickets. Send uncertain matches to triage.
 
 ## 9. Evaluate performance regressions
@@ -318,6 +324,8 @@ These **pilot thresholds** apply to performance metrics. Calibrate them against 
 | 5% to below 10% | Rerun automatically. |
 | 10% to below 20% | Rerun and file or update a ticket if confirmed. |
 | 20% or more | Alert immediately and prioritize investigation. |
+
+These thresholds are implemented in `harness/langchain/src/report_agent/regression.py`; the skill contract test keeps this table and the code constants in sync.
 
 ## 10. Save common Plane views
 
@@ -363,7 +371,14 @@ flowchart TD
     M --> N[Daily Summary Report]
 ```
 
-Following the [proposed repository layout](../README.md), use `skills/failure-analysis/` for classification and `skills/regression-analysis/` for baseline comparisons. Add `skills/ticket-triage/` and `skills/ticket-deduplication/` as needed. Keep template selection in the business skills and CLI instructions in `tools/ticket-adapter/skills/ticket-management/`. Use `skills/report-generation/` for the daily summary.
+Following the [proposed repository layout](../README.md), this document is the authority for the team workflow, label taxonomy, issue types, title conventions, templates, priority criteria, and regression thresholds. The skills apply it:
+
+- `skills/failure-analysis/` — extraction, classification (`issue_type`), granularity, failure signature / identity
+- `skills/regression-analysis/` — baseline comparison procedure, verdict contract, and handoff to Template A
+- `skills/report-generation/` — template selection and rendering, labels, markers, comments, review state mapping
+- `tools/ticket-adapter/skills/ticket-management/` — CLI instructions for the platform-neutral ticket adapter
+
+Add `skills/ticket-triage/` and `skills/ticket-deduplication/` as needed. Keep template selection in the business skills and CLI instructions in `tools/ticket-adapter/skills/ticket-management/`. Use `skills/report-generation/` for the daily summary.
 
 ## Rollout checklist
 

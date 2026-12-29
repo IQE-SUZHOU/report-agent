@@ -8,6 +8,7 @@
     "title": "GPU reset fails with SMU timeout on Navi48-14",
     "description": "Running `amd-smi reset` on Navi48-14 hangs and the driver reports an SMU timeout. Reproducible on every attempt after the first suspend/resume cycle.",
     "severity": "P1",
+    "issue_type": "functional-failure",
     "component": "GPU / SMU",
     "platform": "Navi48-14",
     "environment": "Ubuntu 24.04, kernel 6.8.0-45-generic, ROCm 6.3",

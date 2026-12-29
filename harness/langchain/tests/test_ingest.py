@@ -1,6 +1,7 @@
 import pytest
 
-from report_agent.defects import priority_for_severity, resolve_priority, to_defect
+from report_agent.defects import MAX_LABELS, TITLE_MAX_LEN, priority_for_severity, resolve_priority, to_defect
+from report_agent.dedupe import fingerprint
 from report_agent.ingest import InputError, load_raw, parse_structured
 from report_agent.mock_llm import extract_report
 from report_agent.models import ExtractedDefect
@@ -49,7 +50,7 @@ def test_priority_mapping():
     assert priority_for_severity(None) is None
     assert priority_for_severity("unknown-level") is None
     assert resolve_priority("P1", None) == "high"
-    assert resolve_priority(None, None) == "medium"
+    assert resolve_priority(None, None) == "none"
     assert resolve_priority("P3", "urgent") == "urgent"
 
 
@@ -62,6 +63,139 @@ def test_to_defect_normalizes_and_fingerprints():
     assert len(defect.fingerprint) == 12
     again = to_defect(raw)
     assert again.fingerprint == defect.fingerprint
+
+
+def test_to_defect_caps_labels_and_bounds_title():
+    raw = ExtractedDefect.model_validate(
+        {
+            "title": "Defect 1: " + "x" * 200,
+            "labels": [f"tag-{i}" for i in range(8)],
+        }
+    )
+    defect = to_defect(raw)
+    assert len(defect.title) == TITLE_MAX_LEN
+    assert defect.title.startswith("xxx")
+    assert defect.labels == [f"tag-{i}" for i in range(MAX_LABELS)]
+
+
+def test_to_defect_issue_type_signature_and_test_config():
+    raw = ExtractedDefect.model_validate(
+        {
+            "title": "Defect 1: GPU reload fails",
+            "issue_type": "functional-failure",
+            "signature": "functional-failure | igt | igt@gem_reload | vcn | timeout",
+            "test_config": {"Model": "Qwen/Qwen3.5-9B", "Docker-Image": "rocm/vllm:1", "empty": " "},
+            "labels": ["type:task", "source:manual", "vcn", "needs-review"],
+        }
+    )
+    defect = to_defect(raw)
+    assert defect.title == "GPU reload fails"
+    assert defect.issue_type == "functional-failure"
+    assert defect.signature == "functional-failure | igt | igt@gem_reload | vcn | timeout"
+    assert defect.test_config == {"model": "Qwen/Qwen3.5-9B", "docker_image": "rocm/vllm:1"}
+    # reserved label namespaces are stripped; managed labels are filtered later at filing
+    assert defect.labels == ["vcn", "needs-review"]
+
+
+def test_type_label_promotes_to_issue_type_only_when_unset():
+    raw = ExtractedDefect.model_validate(
+        {
+            "title": "Parser fails",
+            "labels": ["type:script-error", "type:functional-failure", "source:agent"],
+        }
+    )
+    defect = to_defect(raw)
+    assert defect.issue_type == "script-error"
+    assert defect.labels == []
+
+
+def test_unknown_severity_maps_to_none_priority():
+    defect = to_defect(ExtractedDefect.model_validate({"title": "Something broke"}))
+    assert defect.priority == "none"
+    assert defect.issue_type is None
+
+
+def test_invalid_issue_type_is_rejected():
+    with pytest.raises(InputError):
+        parse_structured(
+            {"report_type": "single", "defect": {"title": "X", "issue_type": "made-up"}},
+            "hash",
+        )
+
+
+def test_to_defect_derives_signature_from_testcase_and_preserves_explicit():
+    explicit = to_defect(
+        ExtractedDefect.model_validate(
+            {"title": "GPU fails", "testcase": "igt@gem_reload", "signature": "custom | signature | x"}
+        )
+    )
+    assert explicit.signature == "custom | signature | x"
+
+    derived = to_defect(
+        ExtractedDefect.model_validate(
+            {
+                "title": "GPU fails",
+                "issue_type": "functional-failure",
+                "test_tool": "IGT",
+                "testcase": "igt@gem_reload",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            }
+        )
+    )
+    assert derived.signature == "functional-failure | igt | igt@gem_reload | gpu / vcn | navi48-14"
+
+    reworded = to_defect(
+        ExtractedDefect.model_validate(
+            {
+                "title": "Completely different wording",
+                "issue_type": "functional-failure",
+                "test_tool": "IGT",
+                "testcase": "igt@gem_reload",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            }
+        )
+    )
+    assert reworded.fingerprint == derived.fingerprint
+
+
+def test_to_defect_derives_signature_from_error_phrase_without_testcase():
+    raw = ExtractedDefect.model_validate(
+        {
+            "title": "Display smoke test fails",
+            "issue_type": "functional-failure",
+            "component": "Display / IPKVM",
+            "platform": "Navi48-09",
+            "actual": 'Jarvis report shows "No displays connected"',
+        }
+    )
+    defect = to_defect(raw)
+    assert defect.signature == "functional-failure | display / ipkvm | navi48-09 | no displays connected"
+
+    other = to_defect(
+        ExtractedDefect.model_validate(
+            {
+                "title": "Display smoke test fails",
+                "issue_type": "functional-failure",
+                "component": "Display / IPKVM",
+                "platform": "Navi48-09",
+                "actual": 'Jarvis report shows "Pixel clock drift"',
+            }
+        )
+    )
+    assert other.signature != defect.signature
+    assert other.fingerprint != defect.fingerprint
+
+
+def test_to_defect_leaves_signature_empty_without_discriminating_facts():
+    defect = to_defect(
+        ExtractedDefect.model_validate(
+            {"title": "GPU reset fails", "component": "GPU / SMU", "platform": "Navi48-14"}
+        )
+    )
+    assert defect.signature is None
+    assert defect.fingerprint == fingerprint("GPU reset fails", "GPU / SMU", "Navi48-14")
 
 
 def test_parse_native_single_and_summary():
@@ -131,6 +265,10 @@ def test_mock_extract_summary_report():
     ]
     first = result.defects[0]
     assert first.severity == "P1"
+    assert first.issue_type == "functional-failure"
+    assert first.signature == "functional-failure | igt | igt@gem_reload | gpu / vcn | navi48-14"
+    assert result.defects[2].testcase is None
+    assert result.defects[2].signature == "functional-failure | display / ipkvm | navi48-09 | no displays connected"
     assert first.component == "GPU / VCN"
     assert first.platform == "Navi48-14"
     assert first.testcase == "igt@gem_reload"
@@ -158,6 +296,7 @@ def test_mock_extract_single_text_report():
     assert len(defect.steps_to_reproduce) == 3
     assert any("ring gfx_0.0.0 timeout" in item for item in defect.evidence)
     assert "Defect Report" not in defect.description
+    assert defect.signature == "functional-failure | igt | igt@suspend_stress | gpu / rlc | navi48-11"
 
 
 def test_load_raw_variants(tmp_path):

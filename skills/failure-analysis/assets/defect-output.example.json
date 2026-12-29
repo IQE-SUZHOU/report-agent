@@ -1,0 +1,38 @@
+{
+  "title": "[IGT][Navi48-14] GPU reload fails with VCN IB self-test timeout",
+  "description": "Running `igt --run gem_reload` on Navi48-14 times out during the VCN IB self-test.",
+  "severity": "P1",
+  "priority": "high",
+  "issue_type": "functional-failure",
+  "signature": "functional-failure | igt | igt@gem_reload | gpu / vcn | navi48-14",
+  "component": "GPU / VCN",
+  "platform": "Navi48-14",
+  "environment": "Ubuntu 24.04 / kernel 6.17",
+  "test_tool": "IGT",
+  "testcase": "igt@gem_reload",
+  "test_config": {
+    "hardware": "Navi48-14",
+    "docker_image": "rocm/igt:latest",
+    "commit_sha": "4c1f2ab"
+  },
+  "performance_metrics": [],
+  "regression_info": {},
+  "steps_to_reproduce": [
+    "Boot Navi48-14 with the test kernel and firmware",
+    "Run `igt --run gem_reload`",
+    "Wait for the VCN IB self-test to complete"
+  ],
+  "expected": "VCN IB self-test passes and gem_reload completes",
+  "actual": "VCN IB self-test times out after 30s",
+  "evidence": [
+    "RSL-41313",
+    "IB self-test timed out after 30s"
+  ],
+  "labels": [
+    "gpu-reload",
+    "vcn",
+    "firmware"
+  ],
+  "source_ref": "RSL-41313",
+  "fingerprint": "2c5af7554f1c"
+}

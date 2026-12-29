@@ -1,0 +1,52 @@
+{
+  "verdict": "regression",
+  "confidence": "low",
+  "comparable": true,
+  "comparability_issues": [
+    "trial-level successful_requests differ at concurrency [12, 14, 15, 16]; trial throughput is not directly comparable"
+  ],
+  "reliability_issues": [],
+  "metric_table": [
+    {
+      "metric": "median_ttft_ms (c=1)",
+      "baseline": "375.65",
+      "current": "346.11",
+      "change": "-7.9%",
+      "status": "improved",
+      "degradation": -7.86
+    },
+    {
+      "metric": "median_ttft_ms (c=15)",
+      "baseline": "6453.51",
+      "current": "8066.89",
+      "change": "+25.0%",
+      "status": "regression",
+      "degradation": 25.0
+    },
+    {
+      "metric": "available_kv_cache_gib (c=15)",
+      "baseline": "36.92",
+      "current": "36.72",
+      "change": "+0.5%",
+      "status": "ok",
+      "degradation": 0.54
+    }
+  ],
+  "changed_items": [
+    "container_info.image_name: 172.31.0.3:7777/library/rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0 -> 172.31.0.3:7777/library/rocm/pytorch:pytorch-nightly-latest"
+  ],
+  "ruled_out_items": [
+    "hardwareConfigs",
+    "softwareConfigs",
+    "commands.server_command",
+    "parameters"
+  ],
+  "supporting_evidence": [],
+  "verification_steps": [
+    "Rerun the affected configuration to confirm the degradation before filing (a single run per configuration has no variance data).",
+    "Pin the container image version instead of a floating tag (nightly/latest).",
+    "Isolate the changed variables one at a time (for example rerun the baseline with the candidate image)."
+  ],
+  "signature": "performance-regression | vllm | Qwen/Qwen3.5-9B | AMD RYZEN AI MAX+ 395 w/ Radeon 8060S | tp1 | cold_prefix_cache | TTFT",
+  "summary": "regression: 1 regressed, 0 warning, 8 metric(s) evaluated across 2 comparable case(s); worst change median_ttft_ms (c=15): +25.0%"
+}
