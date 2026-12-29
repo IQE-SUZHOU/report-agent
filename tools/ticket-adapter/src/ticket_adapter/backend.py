@@ -14,9 +14,6 @@ class TicketBackend(Protocol):
     states onto the canonical groups in models.STATE_GROUPS.
     """
 
-    @property
-    def backend_name(self) -> str: ...
-
     def list_projects(self) -> list[Project]: ...
 
     def list_labels(self) -> list[Label]: ...

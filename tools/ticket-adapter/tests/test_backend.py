@@ -43,7 +43,7 @@ def test_build_backend_self_loads_config_without_settings(monkeypatch, tmp_path)
     monkeypatch.setenv("PLANE_MOCK_STORE", str(tmp_path / "self.json"))
     monkeypatch.setenv("PLANE_PROJECT_IDENTIFIER", "SELF")
     backend = build_backend()
-    assert backend.backend_name == "mock"
+    assert isinstance(backend, PlaneMockBackend)
     assert backend.project_identifier == "SELF"
 
 

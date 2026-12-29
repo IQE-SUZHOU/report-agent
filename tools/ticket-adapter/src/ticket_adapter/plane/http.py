@@ -51,10 +51,6 @@ class PlaneHttpBackend:
         self._client.close()
 
     @property
-    def backend_name(self) -> str:
-        return "http"
-
-    @property
     def _project_path(self) -> str:
         return f"/api/v1/workspaces/{self.workspace_slug}/projects/{self.project_id}"
 

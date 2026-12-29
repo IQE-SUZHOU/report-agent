@@ -205,7 +205,6 @@ class RunResult(BaseModel):
     report_type: ReportType
     input_mode: str
     llm_mode: str
-    plane_backend: str
     summary: str | None = None
     counts: dict[str, int]
     outcomes: list[DefectOutcome]

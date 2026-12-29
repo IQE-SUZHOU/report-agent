@@ -28,7 +28,7 @@ def _print_json(data) -> None:
 def _print_run(result: RunResult) -> None:
     print(
         f"run {result.run_id}  report={result.report_id}  type={result.report_type}  "
-        f"input={result.input_mode}  llm={result.llm_mode}  plane={result.plane_backend}"
+        f"input={result.input_mode}  llm={result.llm_mode}"
     )
     if result.summary:
         print(f"summary: {result.summary}")

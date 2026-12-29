@@ -67,7 +67,6 @@ def create_app(settings: Settings | None = None, backend: TicketBackend | None =
         return {
             "status": "ok",
             "llm_mode": agent.llm_mode,
-            "plane_backend": backend.backend_name,
         }
 
     @app.post("/api/reports", response_model=RunResult)

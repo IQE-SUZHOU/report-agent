@@ -56,10 +56,6 @@ class PlaneMockBackend:
 
     # ---- persistence ----
 
-    @property
-    def backend_name(self) -> str:
-        return "mock"
-
     def _default_data(self) -> dict:
         return {
             "states": [dict(item) for item in DEFAULT_STATES],

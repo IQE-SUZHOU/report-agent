@@ -76,7 +76,6 @@ class ReportAgent:
             report_type=report.report_type,
             input_mode=report.input_mode,
             llm_mode=self.llm_mode,
-            plane_backend=self.backend.backend_name,
             summary=report.summary,
             counts=counts,
             outcomes=outcomes,

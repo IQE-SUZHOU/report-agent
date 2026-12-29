@@ -36,7 +36,7 @@ Design trade-off: the LLM handles understanding (extracting defects, splitting s
 - `harness/langchain` (package `report_agent`, entry point `report-agent`): agent pipeline, LangChain extraction, dedupe policy, review service, FastAPI, SQLite storage
 - `tools/ticket-adapter` (package `ticket_adapter`, entry point `ticket-adapter`): platform-neutral ticket library + CLI (`projects` / `tickets` / `labels` / `states`), no LangChain dependency. A `TicketBackend` protocol plus a `TICKET_PLATFORM` registry decouple the contract from the platform; Plane (mock / http) is the implemented backend today, Jira / Azure DevOps are planned. Labels and states are addressed by name so the contract stays portable
 - Dependency direction: `harness/langchain` -> `tools/ticket-adapter`; no reverse dependency
-- Config ownership: the adapter loads its own ticket/plane configuration (`build_backend()` with no arguments self-instantiates `TicketAdapterSettings`). The harness calls `build_backend()` without passing config and keeps only LLM / storage / labeling / dedupe settings, so the two stay loosely coupled. The backend applies its configured default state on create and exposes `backend_name` (`mock` / `http`) for reporting.
+- Config ownership: the adapter loads its own ticket/plane configuration (`build_backend()` with no arguments self-instantiates `TicketAdapterSettings`). The harness calls `build_backend()` without passing config and keeps only LLM / storage / labeling / dedupe settings, so the two stay loosely coupled. The backend applies its configured default state on create. Backend identity (`mock` / `http`, platform) is an internal detail and is never exposed to clients, keeping the contract platform-neutral.
 
 ## Dedupe & idempotency rules
 
@@ -106,7 +106,7 @@ report-agent serve --host 127.0.0.1 --port 8000
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/health` | Health check (returns current llm / plane modes) |
+| GET | `/api/health` | Health check (returns current llm mode) |
 | POST | `/api/reports` | Process a report, body: `{"text": "..."}` or `{"report": {...}}` (exactly one) |
 | GET | `/api/runs` | Run history (`?limit=`) |
 | GET | `/api/runs/{run_id}` | Single run result |
