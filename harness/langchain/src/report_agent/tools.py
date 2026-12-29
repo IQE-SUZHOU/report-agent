@@ -3,7 +3,6 @@ from __future__ import annotations
 from langchain_core.tools import BaseTool, tool
 
 from ticket_adapter import TicketBackend, TicketCreate, TicketUpdate
-from .settings import Settings
 
 _TICKET_SEARCH_FIELDS = {
     "id",
@@ -18,7 +17,7 @@ _TICKET_SEARCH_FIELDS = {
 }
 
 
-def build_ticket_tools(backend: TicketBackend, settings: Settings) -> dict[str, BaseTool]:
+def build_ticket_tools(backend: TicketBackend) -> dict[str, BaseTool]:
     @tool
     def search_existing_tickets(query: str) -> list[dict]:
         """Search the ticket platform for existing tickets whose title matches a defect query."""
@@ -29,14 +28,13 @@ def build_ticket_tools(backend: TicketBackend, settings: Settings) -> dict[str, 
 
     @tool
     def create_defect_ticket(title: str, description_html: str, priority: str, labels: list[str]) -> dict:
-        """Create a defect ticket with labels ensured and the default state applied."""
+        """Create a defect ticket; the adapter ensures labels and applies its configured default state."""
         ticket = backend.create_ticket(
             TicketCreate(
                 title=title,
                 description_html=description_html,
                 priority=priority,
                 labels=labels,
-                state=settings.ticket_default_state,
             )
         )
         return ticket.model_dump()

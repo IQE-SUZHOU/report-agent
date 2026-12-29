@@ -244,7 +244,7 @@ def _cmd_serve(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _cmd_issues(args: argparse.Namespace, settings: Settings) -> int:
-    tickets = build_backend(settings).list_tickets()
+    tickets = build_backend().list_tickets()
     if args.json:
         _print_json([ticket.model_dump() for ticket in tickets])
         return 0

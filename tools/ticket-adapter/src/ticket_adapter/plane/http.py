@@ -30,6 +30,7 @@ class PlaneHttpBackend:
         project_id: str,
         project_identifier: str = "",
         web_url: str | None = None,
+        default_state: str = "Backlog",
         timeout: float = 20.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -37,6 +38,7 @@ class PlaneHttpBackend:
         self.workspace_slug = workspace_slug
         self.project_id = project_id
         self.project_identifier = project_identifier
+        self.default_state = default_state
         self.web_url = (web_url or "https://app.plane.so").rstrip("/")
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if api_key:
@@ -47,6 +49,10 @@ class PlaneHttpBackend:
 
     def close(self) -> None:
         self._client.close()
+
+    @property
+    def backend_name(self) -> str:
+        return "http"
 
     @property
     def _project_path(self) -> str:
@@ -227,8 +233,9 @@ class PlaneHttpBackend:
         }
         if data.labels:
             payload["labels"] = list(self.ensure_labels(data.labels).values())
-        if data.state:
-            payload["state"] = str(self._require_state(data.state)["id"])
+        state = data.state or self.default_state
+        if state:
+            payload["state"] = str(self._require_state(state)["id"])
         created = self._request("POST", self._p("/issues/"), json=payload)
         return self._to_ticket(created)
 

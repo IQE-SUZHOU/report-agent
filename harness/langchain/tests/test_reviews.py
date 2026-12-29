@@ -117,7 +117,7 @@ def test_review_never_blocks_filing(settings):
     result = agent.run(source=EXAMPLES / "summary_report.md")
     assert result.counts["created"] == 3
     assert len(agent.store.list_reviews(status="pending")) == 3
-    assert len(build_backend(settings).list_tickets()) == 3
+    assert len(build_backend().list_tickets()) == 3
 
 
 def test_edit_audit_comment_has_marker_and_is_retry_safe(settings):

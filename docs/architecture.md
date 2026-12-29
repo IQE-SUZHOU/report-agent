@@ -36,6 +36,7 @@ Design trade-off: the LLM handles understanding (extracting defects, splitting s
 - `harness/langchain` (package `report_agent`, entry point `report-agent`): agent pipeline, LangChain extraction, dedupe policy, review service, FastAPI, SQLite storage
 - `tools/ticket-adapter` (package `ticket_adapter`, entry point `ticket-adapter`): platform-neutral ticket library + CLI (`projects` / `tickets` / `labels` / `states`), no LangChain dependency. A `TicketBackend` protocol plus a `TICKET_PLATFORM` registry decouple the contract from the platform; Plane (mock / http) is the implemented backend today, Jira / Azure DevOps are planned. Labels and states are addressed by name so the contract stays portable
 - Dependency direction: `harness/langchain` -> `tools/ticket-adapter`; no reverse dependency
+- Config ownership: the adapter loads its own ticket/plane configuration (`build_backend()` with no arguments self-instantiates `TicketAdapterSettings`). The harness calls `build_backend()` without passing config and keeps only LLM / storage / labeling / dedupe settings, so the two stay loosely coupled. The backend applies its configured default state on create and exposes `backend_name` (`mock` / `http`) for reporting.
 
 ## Dedupe & idempotency rules
 
@@ -141,12 +142,20 @@ ticket-adapter states list|resolve
 
 ## Configuration
 
-Environment variables or root `.env` (template: `harness/langchain/configs/.env.example`):
+Two owners, each self-loading from dotenv sources. Precedence within each (highest first): **process env vars > project `.env` > `~/.ticket-adaptor` (user-level fallback) > field defaults**. Environment variables always win; a missing `~/.ticket-adaptor` is ignored.
+
+- Harness (`report_agent.Settings`, template `harness/langchain/configs/.env.example`, root `.env`): model + storage + labeling + dedupe only.
+- Adapter (`ticket_adapter.settings.TicketAdapterSettings`, local `.env` + `~/.ticket-adaptor`): all `TICKET_*` / `PLANE_*` values. The harness no longer duplicates or forwards these.
+
+Harness-owned keys:
 
 - Model: `LLM_MODE` (`auto` / `mock` / `openai`), `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `LLM_MODEL`, `LLM_TEMPERATURE`, `LLM_EXTRA_BODY` (JSON passed through, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` for local Qwen3 reasoning models)
-- Ticket adapter: `TICKET_PLATFORM` (`plane` today), `TICKET_API_KEY`, `TICKET_BASE_URL`, `TICKET_DEFAULT_STATE`
-- Plane backend: `PLANE_BACKEND` (`mock` / `http`), `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, `PLANE_PROJECT_IDENTIFIER`, `PLANE_WEB_URL`
-- Storage & dedupe: `DB_PATH`, `PLANE_MOCK_STORE`, `AGENT_LABEL`, `AGENT_SOURCE_LABEL`, `REVIEW_PENDING_LABEL`, `REVIEW_APPROVED_LABEL`, `REVIEW_REJECTED_LABEL`, `DEDUPE_SIMILARITY_THRESHOLD`
+- Storage & dedupe: `DB_PATH`, `AGENT_LABEL`, `AGENT_SOURCE_LABEL`, `REVIEW_PENDING_LABEL`, `REVIEW_APPROVED_LABEL`, `REVIEW_REJECTED_LABEL`, `DEDUPE_SIMILARITY_THRESHOLD`
+
+Adapter-owned keys:
+
+- Ticket adapter: `TICKET_PLATFORM` (`plane` today), `TICKET_API_KEY`, `TICKET_BASE_URL`, `TICKET_DEFAULT_STATE` (applied by the backend on create)
+- Plane backend: `PLANE_BACKEND` (`mock` / `http`), `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, `PLANE_PROJECT_IDENTIFIER`, `PLANE_WEB_URL`, `PLANE_MOCK_STORE`
 
 Real mode uses `ChatPromptTemplate | ChatOpenAI.with_structured_output(ExtractionResult)` (LangChain LCEL); offline mode swaps in a `RunnableLambda` rule-based extractor at the same position, keeping the chain shape identical. Real Plane field mapping is isolated in `tools/ticket-adapter/src/ticket_adapter/plane/http.py`.
 

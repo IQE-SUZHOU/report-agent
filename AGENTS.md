@@ -78,7 +78,7 @@ diff -ru tools/ticket-adapter/skills dist/tools/ticket-adapter/skills
 ## Conventions
 
 - Offline by default: `LLM_MODE=mock` + `PLANE_BACKEND=mock` runs the entire flow; tests and CI must never call intranet or external services
-- Configuration: root `.env` (gitignored); template in `harness/langchain/configs/.env.example`; never commit secrets or print them in tests/logs
+- Configuration: precedence (highest first) is process env vars > project `.env` (gitignored) > `~/.ticket-adaptor` (user-level dotenv fallback) > defaults; template in `harness/langchain/configs/.env.example`. The harness owns only LLM/storage/labeling/dedupe settings; the ticket-adapter package self-loads all `TICKET_*`/`PLANE_*` config (`build_backend()` takes no config from the harness). Never commit secrets or print them in tests/logs
 - Business rules live in `skills/**/SKILL.md` and its bundled `references/` / `assets/`; update the matching SKILL doc and bundled templates when behavior changes
 - `docs/ticket-management-best-practices.md` is the authority for the team workflow, label taxonomy, issue types, title conventions, ticket templates, priority criteria and regression thresholds; the three business skills apply it and must stay consistent with the code. `harness/langchain/tests/test_skill_contract.py` guards this drift — update it when rules change
 - Identity/dedupe: `signature` (or the `test_tool | testcase | component | platform` tuple) is the dedupe identity; the title is presentation only. Pipeline-managed label namespaces `type:` / `source:` and managed labels (`Settings.managed_labels()`) are never accepted from reports

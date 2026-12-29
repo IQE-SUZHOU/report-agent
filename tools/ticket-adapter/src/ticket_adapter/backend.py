@@ -14,6 +14,9 @@ class TicketBackend(Protocol):
     states onto the canonical groups in models.STATE_GROUPS.
     """
 
+    @property
+    def backend_name(self) -> str: ...
+
     def list_projects(self) -> list[Project]: ...
 
     def list_labels(self) -> list[Label]: ...
@@ -39,8 +42,17 @@ class TicketBackend(Protocol):
     def list_comments(self, ticket_id: str) -> list[Comment]: ...
 
 
-def build_backend(settings: Any) -> TicketBackend:
-    """Create the backend selected by settings.ticket_platform; new platforms register here."""
+def build_backend(settings: Any | None = None) -> TicketBackend:
+    """Create the backend selected by settings.ticket_platform; new platforms register here.
+
+    With no settings, the adapter loads its own configuration (process env > local
+    .env > ~/.ticket-adaptor > defaults), so callers do not pass config in. An
+    explicit settings object may be injected (CLI / tests).
+    """
+    if settings is None:
+        from .settings import TicketAdapterSettings
+
+        settings = TicketAdapterSettings()
     platform = getattr(settings, "ticket_platform", "plane")
     if platform == "plane":
         from .plane import build_plane_backend

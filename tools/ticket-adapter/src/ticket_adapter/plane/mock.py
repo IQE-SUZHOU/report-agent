@@ -41,11 +41,13 @@ class PlaneMockBackend:
         project_identifier: str = "OPS",
         workspace_slug: str = "mock-workspace",
         web_url: str | None = None,
+        default_state: str = "Backlog",
     ) -> None:
         self.store_path = Path(store_path)
         self.project_id = project_id
         self.project_identifier = project_identifier
         self.workspace_slug = workspace_slug
+        self.default_state = default_state
         self.web_url = (web_url or "http://localhost:8000/mock-plane").rstrip("/")
         self._lock = threading.RLock()
         with self._lock:
@@ -53,6 +55,10 @@ class PlaneMockBackend:
             self._save(data)
 
     # ---- persistence ----
+
+    @property
+    def backend_name(self) -> str:
+        return "mock"
 
     def _default_data(self) -> dict:
         return {
@@ -222,8 +228,9 @@ class PlaneMockBackend:
         label_ids = list(self.ensure_labels(data.labels).values())
         with self._lock:
             store = self._load()
-            if data.state:
-                state_id = self._require_state(store, data.state)["id"]
+            state = data.state or self.default_state
+            if state:
+                state_id = self._require_state(store, state)["id"]
             else:
                 state_id = self.resolve_state(group="backlog").id
             now = utcnow_iso()

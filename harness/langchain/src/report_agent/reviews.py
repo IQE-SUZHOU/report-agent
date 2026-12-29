@@ -52,9 +52,9 @@ class ReviewService:
         store: Store | None = None,
     ) -> None:
         self.settings = settings
-        self.backend = backend or build_backend(settings)
+        self.backend = backend or build_backend()
         self.store = store or Store(settings.db_path)
-        self.tools = build_ticket_tools(self.backend, settings)
+        self.tools = build_ticket_tools(self.backend)
 
     def list(self, status: str | None = None) -> list[ReviewItem]:
         return self.store.list_reviews(status=status)

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from .agent import ReportAgent
 from .ingest import InputError
 from .models import ReviewItem, RunResult
-from ticket_adapter import TicketError, build_backend
+from ticket_adapter import TicketBackend, TicketError, build_backend
 from .reviews import ReviewEdits, ReviewError, ReviewNotFound, ReviewService, ReviewStateError
 from .settings import Settings
 from .store import Store
@@ -45,9 +45,9 @@ def _guarded(fn: Callable[[], T]) -> T:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, backend: TicketBackend | None = None) -> FastAPI:
     settings = settings or Settings()
-    backend = build_backend(settings)
+    backend = backend or build_backend()
     store = Store(settings.db_path)
     agent = ReportAgent(settings, backend=backend, store=store)
     reviews = ReviewService(settings, backend=backend, store=store)
@@ -67,7 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "llm_mode": agent.llm_mode,
-            "plane_backend": settings.plane_backend,
+            "plane_backend": backend.backend_name,
         }
 
     @app.post("/api/reports", response_model=RunResult)
