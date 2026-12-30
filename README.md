@@ -77,6 +77,8 @@ Defaults: `LLM_MODE=mock` (offline rule-based extraction) and `PLANE_BACKEND=moc
 ```bash
 # Common CLI commands
 harness/langchain/.venv/bin/report-agent run examples/summary_report.md   # summary report -> one ticket per defect
+harness/langchain/.venv/bin/report-agent run examples/summary_report.md --report-out reports/summary.html  # + HTML test report
+harness/langchain/.venv/bin/report-agent report --run <run_id> --out reports/run.html  # rebuild an HTML report for a stored run
 harness/langchain/.venv/bin/report-agent reviews --status pending         # pending review queue
 harness/langchain/.venv/bin/report-agent approve <review_id> --reviewer alice --note "ok"
 harness/langchain/.venv/bin/report-agent regression examples/ai_benchmark/benchmark-summary-1019.json examples/ai_benchmark/benchmark-summary-1021.json

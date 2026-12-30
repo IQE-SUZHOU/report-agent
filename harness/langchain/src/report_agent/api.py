@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import Any, Callable, TypeVar
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from .agent import ReportAgent
 from .ingest import InputError
 from .models import ReviewItem, RunResult
 from ticket_adapter import TicketBackend, TicketError, build_backend
+from .report import ReportError, ReportRunNotFound, build_report_document, render_report_html
 from .reviews import ReviewEdits, ReviewError, ReviewNotFound, ReviewService, ReviewStateError
 from .settings import Settings
 from .store import Store
@@ -87,6 +89,17 @@ def create_app(settings: Settings | None = None, backend: TicketBackend | None =
         if run is None:
             raise HTTPException(status_code=404, detail=f"run {run_id} not found")
         return run
+
+    @app.get("/api/runs/{run_id}/report.html", response_class=HTMLResponse)
+    def get_run_report(run_id: str) -> HTMLResponse:
+        try:
+            document = build_report_document(store, run_id, backend=backend)
+            content = render_report_html(document, template_path=settings.report_template_path)
+        except ReportRunNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ReportError, OSError) as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return HTMLResponse(content=content)
 
     @app.get("/api/reviews", response_model=list[ReviewItem])
     def list_reviews(status: str | None = Query(None)) -> list[ReviewItem]:

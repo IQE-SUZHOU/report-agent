@@ -45,7 +45,7 @@ Add applicable labels from the following groups. Record symptoms separately from
 | Follow-up | `needs-reproduction`, `needs-verification` |
 | Creator (choose one) | `source:agent`, `source:manual` |
 
-Report Agent adds `type:<issue_type>` (the one primary type) and `source:agent` automatically at filing time; the extraction skills never emit `type:` or `source:` labels themselves.
+Report Agent adds `type:<issue_type>` (the one primary type), `source:agent`, and the managed identity label `fp:<fingerprint>` automatically at filing time; the extraction skills never emit `type:`, `source:`, or `fp:` labels themselves.
 
 ## 3. Decide where information belongs
 

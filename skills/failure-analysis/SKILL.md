@@ -19,6 +19,8 @@ Convert one raw report or a summary test report into one or more normalized `Def
 
 Team workflow, label taxonomy, issue types, title conventions, ticket templates, and regression thresholds live in `docs/ticket-management-best-practices.md`. This skill applies them at extraction time. Code authority: `harness/langchain/src/report_agent/models.py`, `ingest.py`, `defects.py`, `dedupe.py`, and `mock_llm.py`.
 
+At runtime `llm.build_extraction_chain` composes the LLM extraction system prompt from this skill package — this `SKILL.md` body, `references/output-contract.md`, and `assets/defect-output.example.json` — loaded from `SKILLS_DIR` (default `skills/`), so edits to these files change model behavior without touching code. `mock_llm.py` is the deterministic offline stand-in for the same workflow.
+
 ## Workflow
 
 1. **Detect the input format**:
@@ -28,7 +30,7 @@ Team workflow, label taxonomy, issue types, title conventions, ticket templates,
 2. **Split by granularity** (see Rules) so each output entry is one independently actionable problem.
 3. **Extract fields** using [references/output-contract.md](references/output-contract.md) as the field reference and [assets/defect-output.example.json](assets/defect-output.example.json) as the output template.
 4. **Classify** the defect with exactly one `issue_type`.
-5. **Derive the failure signature**; the title is presentation only.
+5. **Leave `signature` unset**: the pipeline derives the failure signature deterministically from the extracted fields (`dedupe.derive_signature`); the title is presentation only.
 6. **Map severity to canonical priority**; an explicit priority in the report wins.
 7. **Run the quality checklist** before emitting the result.
 
@@ -46,13 +48,13 @@ Team workflow, label taxonomy, issue types, title conventions, ticket templates,
 
 `issue_type` MUST be exactly one of: `performance-regression`, `functional-failure`, `accuracy-regression`, `script-error`, `infrastructure`, `environment`, `flaky-test`, `investigation`, `improvement`, `task`. Use `investigation` when the evidence is inconclusive; revise it during triage.
 
-- The pipeline adds `type:<issue_type>` and `source:agent` itself. Do NOT emit `type:` or `source:` labels in `labels`.
-- A report-supplied `type:*` label is ignored, except that the first valid `type:*` label promotes to `issue_type` when `issue_type` is unset; `source:*` labels are dropped.
+- The pipeline adds `type:<issue_type>`, `source:agent`, and the managed identity label `fp:<fingerprint>` itself. Do NOT emit `type:`, `source:`, or `fp:` labels in `labels`.
+- A report-supplied `type:*` label is ignored, except that the first valid `type:*` label promotes to `issue_type` when `issue_type` is unset; `source:*` and `fp:*` labels are dropped.
 - Enforced in code by `models.IssueType` and `defects._split_reserved_labels`.
 
 ### Identity: signature first, title is presentation
 
-`signature` is deterministic, lower-case, and pipe-separated (` | `, `dedupe.SIGNATURE_SEPARATOR`), never containing volatile values (build ids, dates, percentages, timestamps). An explicit signature in the report always wins.
+`signature` is deterministic, lower-case, and pipe-separated (` | `, `dedupe.SIGNATURE_SEPARATOR`), never containing volatile values (build ids, dates, percentages, timestamps). The pipeline derives it in code from the extracted fields (`defects.to_defect` -> `dedupe.derive_signature`): a model-supplied `signature` is neither required nor trusted for text extraction; an explicit signature in a structured JSON payload always wins.
 
 Signature grammar (`dedupe.derive_signature`):
 - With testcase: `<issue_type> | <test_tool> | <testcase> | <component> | <platform>`
@@ -94,7 +96,7 @@ An explicit `priority` in the report wins. Unknown severity maps to `none` (impa
 
 ### Labels and other fields
 
-- `labels`: 2-5 short topical tags grounded in the report; at most 5 are kept (`defects.MAX_LABELS`). Classification lives in `issue_type`, not in tags; never emit `type:*` / `source:*` or pipeline-managed labels.
+- `labels`: 2-5 short topical tags grounded in the report; at most 5 are kept (`defects.MAX_LABELS`). Classification lives in `issue_type`, not in tags; never emit `type:*` / `source:*` / `fp:*` or pipeline-managed labels.
 - `test_config` only contains values the report states, using canonical keys: `model`, `framework`, `framework_version`, `rocm_version`, `hardware`, `gpu_count`, `precision`, `tensor_parallelism`, `batch_size`, `input_length`, `output_length`, `concurrency`, `docker_image`, `commit_sha`.
 - `regression_info` keys: `last_known_good_build`, `first_known_bad_build`, `regression_threshold`, `reproduction_rate`, `number_of_runs`.
 - `performance_metrics` rows: `metric`, `baseline`, `current`, `change`, `status`, `degradation`.
@@ -107,7 +109,7 @@ An explicit `priority` in the report wins. Unknown severity maps to `none` (impa
 - [ ] Every independently actionable problem has its own entry; nothing dropped.
 - [ ] `issue_type` is exactly one valid value (default `investigation`).
 - [ ] Titles have no numbering prefixes or stray whitespace; LLM CI titles follow `[Framework][GPU] ...`.
-- [ ] `signature` is deterministic, contains no volatile values, and is filled whenever the report names a failing testcase or an error phrase.
+- [ ] The extracted fields let the pipeline derive a deterministic `signature` whenever the report names a failing testcase or an error phrase (`signature` itself stays unset).
 - [ ] `priority` is consistent with `severity` per the table; unknown severity -> `none`.
 - [ ] `labels` contain no `type:` / `source:` entries and are at most 5.
 - [ ] `test_config` only contains stated values with canonical keys.
@@ -118,4 +120,4 @@ An explicit `priority` in the report wins. Unknown severity maps to `none` (impa
 
 - [references/output-contract.md](references/output-contract.md): full `Defect` field contract and extraction notes.
 - [assets/defect-output.example.json](assets/defect-output.example.json): normalized `Defect` JSON template.
-- Reference implementation: `harness/langchain/src/report_agent/ingest.py` (input and legacy parsing), `defects.py` (title/label/priority normalization, reserved labels), `dedupe.py` (signature and fingerprint), `llm.py` / `mock_llm.py` (extraction prompt and offline extractor), `regression.py` (verdict-to-defect mapping).
+- Reference implementation: `harness/langchain/src/report_agent/ingest.py` (input and legacy parsing), `defects.py` (title/label/priority normalization, reserved labels), `dedupe.py` (signature and fingerprint), `skills.py` / `llm.py` (extraction prompt assembled from this skill package), `mock_llm.py` (offline extractor), `regression.py` (verdict-to-defect mapping).

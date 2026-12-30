@@ -6,6 +6,7 @@ __pycache__/
 *.egg-info/
 .env
 data/
+reports/
 dist/
 build/
 .DS_Store

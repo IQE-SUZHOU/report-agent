@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from .models import DefectOutcome, ReviewItem, RunResult, utcnow_iso
+from .models import Defect, DefectOutcome, RegressionVerdict, ReviewItem, RunResult, utcnow_iso
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS reviews (
     note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
+
+CREATE TABLE IF NOT EXISTS run_details (
+    run_id TEXT PRIMARY KEY,
+    defects_json TEXT NOT NULL,
+    verdict_json TEXT,
+    source TEXT
+);
 """
 
 
@@ -162,6 +169,58 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
+    def find_report_link(self, report_id: str, fingerprint: str) -> dict | None:
+        """Link recorded for this report + fingerprint (idempotency without plane-side markers)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM ticket_links
+                WHERE report_id = ? AND fingerprint = ? AND plane_issue_id IS NOT NULL
+                ORDER BY id DESC LIMIT 1
+                """,
+                (report_id, fingerprint),
+            ).fetchone()
+        return dict(row) if row else None
+
+    # ---- run details (report rendering) ----
+
+    def save_run_details(
+        self,
+        run_id: str,
+        *,
+        defects: list[Defect],
+        verdict: RegressionVerdict | None = None,
+        source: str | None = None,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO run_details (run_id, defects_json, verdict_json, source)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    json.dumps([defect.model_dump() for defect in defects], ensure_ascii=False),
+                    json.dumps(verdict.model_dump(), ensure_ascii=False) if verdict is not None else None,
+                    source,
+                ),
+            )
+
+    def get_run_details(self, run_id: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM run_details WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None:
+            return None
+        return {
+            "defects": [Defect.model_validate(item) for item in json.loads(row["defects_json"])],
+            "verdict": (
+                RegressionVerdict.model_validate(json.loads(row["verdict_json"]))
+                if row["verdict_json"]
+                else None
+            ),
+            "source": row["source"],
+        }
+
     # ---- reviews ----
 
     def create_review(self, item: ReviewItem) -> None:
@@ -224,6 +283,13 @@ class Store:
                 rows = conn.execute(
                     "SELECT * FROM reviews ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
                 ).fetchall()
+        return [self._row_to_review(row) for row in rows]
+
+    def list_reviews_for_run(self, run_id: str) -> list[ReviewItem]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reviews WHERE run_id = ? ORDER BY defect_index", (run_id,)
+            ).fetchall()
         return [self._row_to_review(row) for row in rows]
 
     def update_review(

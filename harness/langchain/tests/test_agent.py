@@ -1,7 +1,12 @@
+import json
+import re
+from pathlib import Path
+
 from report_agent.agent import ReportAgent
 from report_agent.defects import to_defect
-from report_agent.models import ExtractedDefect, MetricComparison
+from report_agent.models import ExtractedDefect, ExtractionResult, MetricComparison
 from report_agent.render import build_description_html, parse_marker
+from report_agent.store import Store
 from ticket_adapter import build_backend
 
 from conftest import EXAMPLES
@@ -10,6 +15,26 @@ from conftest import EXAMPLES
 class _BoomTool:
     def invoke(self, _args):
         raise RuntimeError("ticket backend unavailable")
+
+
+class _FixedChain:
+    def __init__(self, result):
+        self.result = result
+
+    def invoke(self, _inputs):
+        return self.result
+
+
+def _strip_html_comments(store_path):
+    """Simulate a Plane instance that strips HTML comments from descriptions and comments."""
+    path = Path(store_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    comment_re = re.compile(r"<!--.*?-->", re.DOTALL)
+    for issue in data.get("issues", []):
+        issue["description_html"] = comment_re.sub("", issue.get("description_html", ""))
+        for comment in issue.get("comments", []):
+            comment["comment_html"] = comment_re.sub("", comment.get("comment_html", ""))
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def test_single_json_creates_ticket_and_review(settings):
@@ -38,6 +63,7 @@ def test_single_json_creates_ticket_and_review(settings):
         "needs-review",
         "source:agent",
         "type:functional-failure",
+        f"fp:{outcome.fingerprint}",
         "smu",
         "gpu-reset",
     }
@@ -195,6 +221,7 @@ def test_report_supplied_reserved_labels_never_override_pipeline(settings):
                     "type:task",
                     "type:functional-failure",
                     "source:manual",
+                    "fp:deadbeef0000",
                     "framework:vllm",
                 ],
             },
@@ -207,6 +234,7 @@ def test_report_supplied_reserved_labels_never_override_pipeline(settings):
         "needs-review",
         "source:agent",
         "type:script-error",
+        f"fp:{result.outcomes[0].fingerprint}",
         "framework:vllm",
     }
 
@@ -338,3 +366,89 @@ def test_templates_follow_issue_type():
     html_c = build_description_html(script, report_id="R-SCRIPT", report_type="single_defect")
     assert "<h3>Affected Component</h3>" in html_c
     assert "benchmark_parser.py" in html_c
+
+
+def test_llm_signature_drift_keeps_one_identity(settings):
+    def extracted(signature):
+        return ExtractionResult(
+            report_type="single_defect",
+            report_id="R-DRIFT",
+            summary=None,
+            defects=[
+                ExtractedDefect(
+                    title="[PCIe][Navi48-12] AER corrected error received repeatedly",
+                    issue_type="investigation",
+                    component="PCIe / AER",
+                    platform="Navi48-12",
+                    actual='dmesg shows "AER corrected error received"',
+                    evidence=["dmesg: AER corrected error received"],
+                    signature=signature,
+                )
+            ],
+        )
+
+    agent = ReportAgent(settings)
+    agent._extraction_chain = _FixedChain(
+        extracted("investigation | dmesg / pcie | navi48-12 | aer corrected error received")
+    )
+    first = agent.run(text="same report text")
+    agent._extraction_chain = _FixedChain(
+        extracted("investigation | pcie | tltsm | navi48-12 | aer corrected error received")
+    )
+    second = agent.run(text="same report text")
+
+    assert first.outcomes[0].action == "created"
+    assert second.outcomes[0].action == "already_recorded"
+    assert second.outcomes[0].fingerprint == first.outcomes[0].fingerprint
+    assert second.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
+    tickets = agent.backend.list_tickets()
+    assert len(tickets) == 1
+    assert f"fp:{first.outcomes[0].fingerprint}" in tickets[0].labels
+
+
+def test_sanitized_comments_keep_dedupe_via_label_and_store(settings):
+    def payload(report_id, title):
+        return {
+            "report_type": "single",
+            "report_id": report_id,
+            "defect": {
+                "title": title,
+                "issue_type": "functional-failure",
+                "test_tool": "IGT",
+                "testcase": "igt@gem_reload",
+                "component": "GPU / VCN",
+                "platform": "Navi48-14",
+            },
+        }
+
+    agent = ReportAgent(settings)
+    first = agent.run(payload=payload("R-SAN-1", "GPU reload fails with VCN IB self-test timeout"))
+    assert first.outcomes[0].action == "created"
+    ticket = agent.backend.list_tickets()[0]
+    assert f"fp:{first.outcomes[0].fingerprint}" in ticket.labels
+
+    # Plane strips HTML comments from descriptions and comments.
+    _strip_html_comments(agent.backend.store_path)
+    ticket = agent.backend.list_tickets()[0]
+    assert "<!--" not in ticket.description_html
+
+    rerun = agent.run(payload=payload("R-SAN-1", "GPU reload fails with VCN IB self-test timeout"))
+    assert rerun.outcomes[0].action == "already_recorded"
+    assert len(agent.backend.list_tickets()) == 1
+    assert not agent.backend.list_comments(ticket.id)
+
+    # Fresh local store: candidate discovery falls back to the fp label, and a
+    # reworded title from another report still matches the same ticket.
+    fresh = ReportAgent(settings, backend=agent.backend, store=Store(settings.db_path.with_name("fresh.db")))
+    reworded = payload("R-SAN-2", "[CI Tooling][Navi48-14] VCN reload timeout during module unload")
+    other = fresh.run(payload=reworded)
+    assert other.outcomes[0].action == "duplicate_commented"
+    assert other.outcomes[0].plane_issue_id == first.outcomes[0].plane_issue_id
+    assert len(agent.backend.list_tickets()) == 1
+    assert len(agent.backend.list_comments(ticket.id)) == 1
+
+    # Comments stripped again: rerunning the same report stays idempotent.
+    _strip_html_comments(agent.backend.store_path)
+    again = fresh.run(payload=reworded)
+    assert again.outcomes[0].action == "already_recorded"
+    assert len(agent.backend.list_comments(ticket.id)) == 1
