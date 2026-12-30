@@ -10,6 +10,7 @@ WORKDIR /app
 
 COPY tools/ticket-adapter /app/tools/ticket-adapter
 COPY harness/langchain /app/harness/langchain
+COPY skills /app/skills
 
 RUN pip install /app/tools/ticket-adapter \
  && pip install /app/harness/langchain

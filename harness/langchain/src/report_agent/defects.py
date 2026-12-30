@@ -40,7 +40,7 @@ _TITLE_PREFIX_RE = re.compile(
 TITLE_MAX_LEN = 160
 MAX_LABELS = 5
 
-RESERVED_LABEL_PREFIXES = ("type:", "source:")
+RESERVED_LABEL_PREFIXES = ("type:", "source:", "fp:")
 
 
 def priority_for_severity(severity: str | None) -> Priority | None:
@@ -134,7 +134,7 @@ def _split_reserved_labels(
             if promoted is None and issue_type is None and candidate in ISSUE_TYPES:
                 promoted = candidate
             continue
-        if low.startswith("source:"):
+        if low.startswith("source:") or low.startswith("fp:"):
             continue
         kept.append(label)
     return kept, promoted

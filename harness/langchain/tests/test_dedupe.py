@@ -12,6 +12,8 @@ from report_agent.models import Defect
 from report_agent.render import (
     build_description_html,
     comment_marker_html,
+    fingerprint_label,
+    label_fingerprint,
     has_comment_marker,
     has_review_marker,
     marker_html,
@@ -149,3 +151,17 @@ def test_derive_signature_from_testcase_or_error_phrase():
     assert derive_signature(testcase="igt@a", component="GPU", platform="X") != derive_signature(
         testcase="igt@b", component="GPU", platform="X"
     )
+
+
+def test_match_duplicate_by_fingerprint_label_without_marker():
+    defect = _defect("GPU reload fails with VCN IB self-test timeout")
+    ticket = Ticket(
+        id="iss-2",
+        title="Completely reworded title",
+        description_html="<p>sanitized description without markers</p>",
+        labels=[fingerprint_label(defect.fingerprint)],
+    )
+    match, reason = match_duplicate(defect, [ticket], 0.82)
+    assert match is ticket
+    assert reason == "same fingerprint"
+    assert label_fingerprint(["reviewed", "FP:" + defect.fingerprint.upper()]) == defect.fingerprint

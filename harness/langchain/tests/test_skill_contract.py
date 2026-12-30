@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
-from report_agent import defects, dedupe, models, regression, render, reviews
+from report_agent import defects, dedupe, llm, models, regression, render, reviews, skills as report_skills
 from report_agent.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -35,7 +36,9 @@ def _skill_files(skill: str) -> list[Path]:
 
 
 def _skill_text(skill: str) -> str:
-    return "\n".join(_read(path) for path in _skill_files(skill) if path.suffix in {".md", ".json"})
+    return "\n".join(
+        _read(path) for path in _skill_files(skill) if path.suffix in {".md", ".json", ".html"}
+    )
 
 
 def _table_rows(text: str) -> list[list[str]]:
@@ -139,7 +142,7 @@ def test_skill_follows_agent_skill_format(skill):
     assert len(body.splitlines()) < 500
 
     for path in _skill_files(skill):
-        if path.suffix in {".md", ".json"}:
+        if path.suffix in {".md", ".json", ".html"}:
             assert "TODO:" not in _read(path)
 
     for rel in re.findall(r"\]\(([^)]+)\)", text):
@@ -153,6 +156,45 @@ def test_skill_follows_agent_skill_format(skill):
 def test_skill_references_the_authority_doc(skill):
     text = _read(SKILLS / skill / "SKILL.md")
     assert "ticket-management-best-practices.md" in text
+
+
+# ---- runtime skill loading ----
+
+
+def test_extraction_prompt_is_assembled_from_failure_analysis_skill():
+    prompt = report_skills.failure_analysis_prompt(SKILLS)
+    for heading in ("## Workflow", "## Rules", "# Defect output contract"):
+        assert heading in prompt, heading
+    for issue_type in models.ISSUE_TYPES:
+        assert f"`{issue_type}`" in prompt, issue_type
+    assert str(defects.TITLE_MAX_LEN) in prompt
+    assert str(defects.MAX_LABELS) in prompt
+    assert dedupe.SIGNATURE_SEPARATOR in prompt
+    assert '"fingerprint"' in prompt
+    assert '"single_defect"' in prompt and '"test_summary"' in prompt
+    assert not prompt.lstrip().startswith("---")
+    assert "\nname: failure-analysis\n" not in prompt
+
+
+def test_extraction_chain_system_message_is_the_skill_prompt(settings):
+    chain = llm.build_extraction_chain(settings)
+    system = chain.first.messages[0]
+    assert system.content == report_skills.failure_analysis_prompt(settings.skills_dir)
+    assert "Failure Analysis" in system.content
+
+
+def test_extraction_prompt_reads_configured_skills_dir(tmp_path):
+    skill_dir = tmp_path / "failure-analysis"
+    shutil.copytree(SKILLS / "failure-analysis", skill_dir)
+    skill_md = skill_dir / "SKILL.md"
+    skill_md.write_text(_read(skill_md) + "\nRuntime marker: skill-dir-override\n", encoding="utf-8")
+
+    prompt = report_skills.failure_analysis_prompt(tmp_path)
+    assert "skill-dir-override" in prompt
+
+    (skill_dir / "references" / "output-contract.md").unlink()
+    with pytest.raises(FileNotFoundError, match="output-contract.md"):
+        report_skills.failure_analysis_prompt(tmp_path)
 
 
 # ---- failure-analysis contract ----
@@ -366,6 +408,11 @@ def test_report_generation_skill_matches_settings_and_markers():
     assert "report-agent-review:" in text
     assert reviews.AUDIT_KEY_DECIDED in text
 
+    assert "fp:" in text
+    assert render.fingerprint_label("abc123") == "fp:abc123"
+    assert render.label_fingerprint(["reviewed", "FP:ABC123"]) == "abc123"
+    assert "fp:" in defects.RESERVED_LABEL_PREFIXES
+
     assert "report-agent:fp=" in render.marker_html(models.Defect(title="t", fingerprint="abc"), "R-1")
     assert "report-agent-comment:" in render.comment_marker_html("R-1", "abc")
     assert "report-agent-review:" in render.review_marker_html("rev-1", "approved", "decided")
@@ -462,6 +509,28 @@ def test_rendering_is_deterministic_and_timestamp_free():
     second = render.build_description_html(defect, report_id="R-1", report_type="single_defect")
     assert first == second
     assert "Time:" not in first
+
+
+def test_run_report_template_matches_code_contract():
+    from report_agent import report
+
+    template = _read(SKILLS / "report-generation" / "assets" / "template-run-report.html")
+    tokens = set(re.findall(r"\{\{\s*([a-z_]+)\s*\}\}", template))
+    assert tokens == set(report.REPORT_PLACEHOLDERS)
+    assert not re.search(r"<script", template, re.IGNORECASE)
+    assert not re.search(r"<link[^>]+href=[\"']https?://|@import\s+url\(", template, re.IGNORECASE)
+
+    contract = _read(SKILLS / "report-generation" / "references" / "report-contract.md")
+    for placeholder in report.REPORT_PLACEHOLDERS:
+        assert f"{{{{{placeholder}}}}}" in contract, placeholder
+    for heading in ("Overview", "Counts", "Defects", "Regression Analysis", "Failures"):
+        assert heading in template or heading in contract, heading
+
+    skill = _read(SKILLS / "report-generation" / "SKILL.md")
+    assert "template-run-report.html" in skill
+    assert "report-contract.md" in skill
+    assert "REPORT_OUTPUT_DIR" in skill
+    assert report.DEFAULT_REPORT_TEMPLATE.is_file()
 
 
 def test_ticket_management_skill_commands_parse():

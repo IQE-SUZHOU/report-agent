@@ -11,6 +11,7 @@ from .models import (
     DefectOutcome,
     ExtractionResult,
     ParsedReport,
+    RegressionVerdict,
     ReviewItem,
     RunResult,
     utcnow_iso,
@@ -19,6 +20,7 @@ from ticket_adapter import Ticket, TicketBackend, build_backend
 from .render import (
     build_description_html,
     build_recurrence_comment_html,
+    fingerprint_label,
     has_comment_marker,
     parse_marker,
 )
@@ -44,7 +46,14 @@ class ReportAgent:
         self.tools = build_ticket_tools(self.backend)
         self._extraction_chain = None
 
-    def run(self, source: str | None = None, *, text: str | None = None, payload: dict | None = None) -> RunResult:
+    def run(
+        self,
+        source: str | None = None,
+        *,
+        text: str | None = None,
+        payload: dict | None = None,
+        verdict: RegressionVerdict | None = None,
+    ) -> RunResult:
         raw = load_raw(source, text=text, payload=payload)
         report = self.understand(raw)
         run_id = f"run-{uuid.uuid4().hex[:12]}"
@@ -82,6 +91,9 @@ class ReportAgent:
             created_at=utcnow_iso(),
         )
         self.store.save_run(result)
+        self.store.save_run_details(
+            result.run_id, defects=report.defects, verdict=verdict, source=report.source
+        )
         return result
 
     # ---- understanding ----
@@ -104,8 +116,10 @@ class ReportAgent:
             raise InputError("no defects could be extracted from the report")
         defects: list[Defect] = []
         for index, item in enumerate(extracted.defects):
+            # Identity is derived in code from the extracted fields; the model-supplied
+            # signature drifts across runs and is never trusted as the dedupe identity.
             try:
-                defects.append(to_defect(item))
+                defects.append(to_defect(item.model_copy(update={"signature": None})))
             except ValueError as exc:
                 raise InputError(f"extracted defect at index {index} is invalid: {exc}") from exc
         report_id = (extracted.report_id or "").strip() or f"auto-{raw.content_hash[:12]}"
@@ -129,6 +143,15 @@ class ReportAgent:
             if issue is not None:
                 candidates.append(issue)
                 seen.add(issue.id)
+        # The managed fp:<fingerprint> label survives Plane HTML sanitization that
+        # strips comment markers, so tickets are also found by label.
+        wanted_label = fingerprint_label(defect.fingerprint).casefold()
+        for issue in self.backend.list_tickets():
+            if issue.id in seen:
+                continue
+            if any(label.strip().casefold() == wanted_label for label in issue.labels):
+                candidates.append(issue)
+                seen.add(issue.id)
         rows = self.tools["search_existing_tickets"].invoke({"query": defect.title})
         for row in rows:
             issue = Ticket.model_validate(row)
@@ -149,6 +172,11 @@ class ReportAgent:
             if marker and marker.report_id == report.report_id:
                 return self._existing_outcome(
                     index, defect, issue, "already_recorded", f"already filed by report {report.report_id} ({reason})"
+                )
+            link = self.store.find_report_link(report.report_id, defect.fingerprint)
+            if link and link.get("plane_issue_id") == issue.id:
+                return self._existing_outcome(
+                    index, defect, issue, "already_recorded", f"already linked to this ticket by report {report.report_id} ({reason})"
                 )
             comments = self.backend.list_comments(issue.id)
             if any(
@@ -174,6 +202,7 @@ class ReportAgent:
                 self.settings.review_pending_label,
                 self.settings.agent_source_label,
                 f"type:{effective_issue_type(defect)}",
+                fingerprint_label(defect.fingerprint),
                 *own_labels,
             ]
         )

@@ -79,9 +79,9 @@ class ExtractedDefect(BaseModel):
     )
     signature: str | None = Field(
         default=None,
-        description="Deterministic lower-case '|' separated failure signature, e.g. "
-        "'script-error | benchmark_parser.py | KeyError | output_throughput' or "
-        "'performance-regression | vllm | llama-3.1-70b | mi300x | fp16 | tp8 | workload-profile | throughput | release-branch'",
+        description="Leave null: the pipeline derives the deterministic failure signature from the "
+        "extracted fields (issue_type, test_tool, testcase, component, platform, error phrase). "
+        "Set only when the report explicitly provides a signature.",
     )
     component: str | None = Field(default=None, description="Owning component/subsystem, e.g. 'GPU / SMU'")
     platform: str | None = Field(default=None, description="Hardware platform or device under test, e.g. Navi48-14")

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from ticket_adapter.textsim import normalize_title, title_similarity
 
 from .models import DEFAULT_ISSUE_TYPE, Defect
-from .render import Marker, parse_marker
+from .render import Marker, label_fingerprint, parse_marker
 
 if TYPE_CHECKING:
     from ticket_adapter import Ticket
@@ -131,7 +131,8 @@ def match_duplicate(defect: Defect, candidates: list[Ticket], threshold: float) 
     best: tuple[float, Ticket] | None = None
     for issue in candidates:
         marker = parse_marker(issue.description_html)
-        if marker and marker.fp and marker.fp == defect.fingerprint:
+        stored_fp = (marker.fp if marker else "").strip().casefold() or label_fingerprint(issue.labels)
+        if stored_fp and stored_fp == defect.fingerprint.strip().casefold():
             return issue, "same fingerprint"
         sim = title_similarity(issue.title, defect.title)
         if sim < threshold or not _env_compatible(defect, marker):

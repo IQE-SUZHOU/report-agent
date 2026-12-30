@@ -22,7 +22,8 @@ echo "== 1) single defect (structured JSON) =="
 $RUN run examples/single_defect.json
 echo
 echo "== 2) summary test report (Markdown, 3 defects) =="
-$RUN run examples/summary_report.md
+$RUN run examples/summary_report.md --report-out data/demo_report.html
+echo "   HTML report: data/demo_report.html"
 echo
 echo "== 3) rerun same summary -> idempotent =="
 $RUN run examples/summary_report.md

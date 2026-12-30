@@ -10,6 +10,7 @@ from .ingest import InputError
 from .models import Priority, ReviewItem, RunResult
 from ticket_adapter import TicketError, build_backend
 from .regression import compare_benchmarks, verdict_to_defect
+from .report import ReportError, build_report_document, render_report_html
 from .reviews import ReviewEdits, ReviewError, ReviewService
 from .settings import Settings
 from .store import Store
@@ -74,6 +75,16 @@ def _edits_from_args(args: argparse.Namespace) -> ReviewEdits | None:
     return None if edits.empty() else edits
 
 
+def _write_run_report(settings: Settings, run_id: str, out_path: Path, *, backend=None) -> Path:
+    store = Store(settings.db_path)
+    document = build_report_document(store, run_id, backend=backend)
+    html_text = render_report_html(document, template_path=settings.report_template_path)
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html_text, encoding="utf-8")
+    return out
+
+
 def _cmd_run(args: argparse.Namespace, settings: Settings) -> int:
     agent = ReportAgent(settings)
     if args.input == "-":
@@ -86,7 +97,28 @@ def _cmd_run(args: argparse.Namespace, settings: Settings) -> int:
         _print_json(result)
     else:
         _print_run(result)
+    if args.report_out:
+        out = _write_run_report(settings, result.run_id, Path(args.report_out), backend=agent.backend)
+        if args.json:
+            print(f"report: {out}", file=sys.stderr)
+        else:
+            print(f"report: {out}")
     return 0 if result.counts.get("failed", 0) == 0 else 1
+
+
+def _cmd_report(args: argparse.Namespace, settings: Settings) -> int:
+    run_id = args.run_id
+    store = Store(settings.db_path)
+    document = build_report_document(store, run_id, backend=build_backend())
+    html_text = render_report_html(document, template_path=settings.report_template_path)
+    out = Path(args.out) if args.out else settings.report_output_dir / f"report-{run_id}.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html_text, encoding="utf-8")
+    if args.json:
+        print(json.dumps({"run_id": run_id, "path": str(out)}, ensure_ascii=False))
+    else:
+        print(f"report: {out}")
+    return 0
 
 
 def _cmd_runs(args: argparse.Namespace, settings: Settings) -> int:
@@ -209,6 +241,8 @@ def _cmd_regression(args: argparse.Namespace, settings: Settings) -> int:
         baseline, candidate, baseline_ref=str(baseline_path), candidate_ref=str(candidate_path)
     )
     if not args.file:
+        if args.report_out:
+            raise ValueError("--report-out requires --file")
         if args.json:
             _print_json(verdict)
         else:
@@ -226,11 +260,18 @@ def _cmd_regression(args: argparse.Namespace, settings: Settings) -> int:
         "source": "regression-analysis",
         "defect": defect.model_dump(),
     }
-    result = ReportAgent(settings).run(payload=payload)
+    agent = ReportAgent(settings)
+    result = agent.run(payload=payload, verdict=verdict)
     if args.json:
         _print_json(result)
     else:
         _print_run(result)
+    if args.report_out:
+        out = _write_run_report(settings, result.run_id, Path(args.report_out), backend=agent.backend)
+        if args.json:
+            print(f"report: {out}", file=sys.stderr)
+        else:
+            print(f"report: {out}")
     return 0 if result.counts.get("failed", 0) == 0 else 1
 
 
@@ -271,7 +312,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = sub.add_parser("run", help="process a report file, literal text, or '-' for stdin")
     run_parser.add_argument("input", help="path to a report file, literal report text, or '-'")
+    run_parser.add_argument("--report-out", help="write an HTML run report to this path")
     run_parser.add_argument("--json", action="store_true", help="print the full run result as JSON")
+
+    report_parser = sub.add_parser("report", help="render an HTML report for a stored run")
+    report_parser.add_argument("--run", dest="run_id", required=True, help="run id")
+    report_parser.add_argument(
+        "--out", help="output HTML path (default: REPORT_OUTPUT_DIR/report-<run_id>.html)"
+    )
+    report_parser.add_argument("--json", action="store_true")
 
     runs_parser = sub.add_parser("runs", help="list recent runs")
     runs_parser.add_argument("--limit", type=int, default=20)
@@ -317,6 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
     regression.add_argument("baseline", help="baseline benchmark-summary JSON")
     regression.add_argument("candidate", help="candidate benchmark-summary JSON")
     regression.add_argument("--file", action="store_true", help="file a defect ticket when the verdict is regression")
+    regression.add_argument("--report-out", help="write an HTML report for the filed run to this path")
     regression.add_argument("--json", action="store_true")
 
     serve = sub.add_parser("serve", help="start the HTTP API (uvicorn)")
@@ -328,6 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 _COMMANDS = {
     "run": _cmd_run,
+    "report": _cmd_report,
     "runs": _cmd_runs,
     "show": _cmd_show,
     "reviews": _cmd_reviews,
@@ -346,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     try:
         return _COMMANDS[args.command](args, settings)
-    except (InputError, ReviewError, TicketError, OSError, ValueError) as exc:
+    except (InputError, ReportError, ReviewError, TicketError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

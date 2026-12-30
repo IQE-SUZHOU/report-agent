@@ -101,7 +101,7 @@ def test_type_label_promotes_to_issue_type_only_when_unset():
     raw = ExtractedDefect.model_validate(
         {
             "title": "Parser fails",
-            "labels": ["type:script-error", "type:functional-failure", "source:agent"],
+            "labels": ["type:script-error", "type:functional-failure", "source:agent", "fp:deadbeef0000"],
         }
     )
     defect = to_defect(raw)

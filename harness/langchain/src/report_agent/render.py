@@ -69,6 +69,22 @@ def sanitize_marker_value(value: str | None) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+FP_LABEL_PREFIX = "fp:"
+
+
+def fingerprint_label(fingerprint: str) -> str:
+    """Managed label carrying the fingerprint; survives HTML sanitization that strips comments."""
+    return f"{FP_LABEL_PREFIX}{sanitize_marker_value(fingerprint)}"
+
+
+def label_fingerprint(labels: list[str]) -> str:
+    for label in labels:
+        low = label.strip().casefold()
+        if low.startswith(FP_LABEL_PREFIX):
+            return low[len(FP_LABEL_PREFIX) :].strip()
+    return ""
+
+
 def marker_html(defect: Defect, report_id: str) -> str:
     return (
         "<!-- report-agent:"

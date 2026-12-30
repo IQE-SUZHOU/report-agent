@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # loads it itself (env > .env > ~/.ticket-adaptor). The harness only keeps
     # storage, labeling and dedupe policy here.
     db_path: Path = PROJECT_ROOT / "data" / "report_agent.db"
+    skills_dir: Path = PROJECT_ROOT / "skills"
+    report_output_dir: Path = PROJECT_ROOT / "reports"
+    report_template_path: Path = (
+        PROJECT_ROOT / "skills" / "report-generation" / "assets" / "template-run-report.html"
+    )
 
     agent_label: str = "report-agent"
     agent_source_label: str = "source:agent"

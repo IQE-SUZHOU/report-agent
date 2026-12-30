@@ -56,12 +56,13 @@ Compatible with the previous `report_agent_inputs/*.json` format (`case_snapshot
 ## 3. Free-form text / Markdown
 
 - **Summary report**: sections headed `## Defect N: <title>` (or `### 1. ...`). Inside a section:
-  - Metadata lines: `- Severity: P1`, `- Type: functional-failure`, `- Component: ...`, `- Platform: ...`, `- Environment: ...`, `- Testcase: ...`, `- Test tool: ...`, `- Labels: a, b`, `- Reference: ...`, `- Signature: ...`, structured test configuration (`- Model: ...`, `- Framework: ...`, `- ROCm Version: ...`, `- Docker Image: ...`, ...)
+  - Metadata lines: `- Severity: P1`, `- Type: functional-failure`, `- Component: ...`, `- Platform: ...`, `- Environment: ...`, `- Testcase: ...`, `- Test tool: ...`, `- Labels: a, b`, `- Reference: ...`, structured test configuration (`- Model: ...`, `- Framework: ...`, `- ROCm Version: ...`, `- Docker Image: ...`, ...)
   - Content blocks: `Steps:`, `Expected:`, `Actual:`, `Evidence:`
   - Report header: `- Report ID: ...`, `- Result: ...`
   - Examples: `examples/summary_report.md`, `examples/followup_report.md`
 - **Single report**: the first heading line (or `Defect Report: ...` / `# ...`) becomes the title; the rest follows the same structure. Example: `examples/single_report.txt`
 - With a real model configured, arbitrarily formatted free text is extracted by the LLM; offline mock mode uses the rule-based parser (`harness/langchain/src/report_agent/mock_llm.py`).
+- The failure signature (dedupe identity) is derived by the pipeline from the extracted fields (`issue_type`, `test_tool`, `testcase`, `component`, `platform`, error phrase); a model-supplied signature is not used as identity for text input. Only structured JSON payloads may set an explicit `signature`, which wins.
 
 When `report_id` is not provided explicitly, it is derived from the input content hash (`auto-xxxxxxxxxxxx`), which keeps reruns of the same input idempotent.
 
