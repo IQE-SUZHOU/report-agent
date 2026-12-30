@@ -12,7 +12,9 @@ Follow the `{skill}` skill below to determine the report type and extract every 
 - report_type: "single_defect" when the report describes one defect; "test_summary" when it summarizes a test run or multiple failures.
 - report_id: fill only when the report states an explicit report id; otherwise null.
 - summary: a one- or two-sentence overview for test_summary reports.
-- defects: one entry per defect following the output contract and example below.""".format(skill=_SKILL)
+- defects: one entry per defect following the output contract and example below.
+
+Respond with one JSON object only — no surrounding prose and no markdown code fences.""".format(skill=_SKILL)
 
 
 def _read(path: Path) -> str:

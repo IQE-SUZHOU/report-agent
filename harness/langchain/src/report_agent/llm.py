@@ -37,5 +37,9 @@ def _structured_runnable(settings: Settings) -> Runnable:
             temperature=settings.llm_temperature,
             **extra,
         )
-        return model.with_structured_output(ExtractionResult)
+        # json_object mode keeps the response_format a plain dict (so the OpenAI SDK's
+        # strict model_validate_json auto-parse is not used) and parses content with
+        # PydanticOutputParser/parse_json_markdown, which tolerates ```json fences
+        # returned by OpenAI-compatible endpoints that ignore response_format.
+        return model.with_structured_output(ExtractionResult, method="json_mode")
     return RunnableLambda(extract_from_messages)

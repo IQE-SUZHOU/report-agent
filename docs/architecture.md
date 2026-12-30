@@ -18,7 +18,8 @@ Input (JSON / Markdown / plain text / legacy contract JSON)
 LangChain extraction chain llm.py        ChatPromptTemplate | structured_llm (with_structured_output)
    |                                      - system prompt assembled at runtime from skills/failure-analysis
    |                                        (SKILL.md + references/output-contract.md + assets/defect-output.example.json)
-   |                                      - real model: ChatOpenAI (OpenAI-compatible)
+   |                                      - real model: ChatOpenAI (OpenAI-compatible), json_object mode with
+   |                                        fence-tolerant JSON parsing (PydanticOutputParser)
    |                                      - offline: RunnableLambda rule-based extraction (mock_llm.py)
    v
 Normalization defects.py / dedupe.py     priority mapping, label cleanup, fingerprint (title+component+platform)
