@@ -51,7 +51,7 @@ make test
 
 | 组件 | 命令 | 用例数 | 结果 |
 |---|---|---|---|
-| harness/langchain | `make -C harness/langchain test` | 108 | 全部通过（约 1.6s） |
+| harness/langchain | `make -C harness/langchain test` | 115 | 全部通过（约 1.6s） |
 | tools/ticket-adapter | `make -C tools/ticket-adapter test` | 21 | 全部通过（约 0.4s） |
 
 ### 2.2 分组件测试与 Lint
@@ -70,6 +70,7 @@ make -C tools/ticket-adapter test              # 只跑 adapter（已带 PLANE_B
 |---|---|
 | `test_agent.py` | 单缺陷 JSON 建单并生成复核；重跑幂等；汇总 Markdown 一缺陷一工单；追问报告评论 + 新建；近似标题判重；不同环境不合并；legacy 输入；单个缺陷失败不中断；保留标签不可被覆盖；无类型默认 `investigation`；改写标题同 testcase 经派生签名命中；同组件不同缺陷不碰撞；按 issue_type 选模板；模型 signature 漂移不改变身份；注释标记被剥离后靠 fp 标签 + 存储判重 |
 | `test_dedupe.py` | 标题归一化与指纹稳定性；标题相似度；描述/评论/复核 marker 往返；按 fingerprint 与相似度判重；环境兼容性；`identity_signature`；`derive_signature`；无 marker 时按 fp 标签判重 |
+| `test_mock_scenarios.py` | `examples/testdata/` 五个离线 mock 场景（accuracy 回归 JSON、结构化汇总 JSON、CI nightly Markdown、followup 追问、investigation 自由文本）：建单/模板/标签/优先级、重跑幂等、重复评论+新建；Plane 删单后重跑重建新工单（含已评论过的工单被删场景），旧本地链接不阻止重建且最新链接指向新工单 |
 | `test_ingest.py` | 严重度→优先级映射；`to_defect` 归一化、标题截断、标签上限；`type:*` 标签提升为 issue_type；非法 issue_type 拒绝；签名派生（testcase / 错误短语 / 无区分事实留空）；native 与 legacy JSON 解析及校验错误；mock LLM 抽取；`load_raw` 各输入形态 |
 | `test_llm.py` | OpenAI 兼容端点返回 ```` ```json ```` 围栏或纯 JSON 时都能正确解析 |
 | `test_reviews.py` | 建单后生成 pending 复核；approve/edit/approve+edits/reject；状态错误；复核不阻塞建单；审计评论带 marker 可安全重试 |
@@ -340,7 +341,7 @@ curl -s http://127.0.0.1:8000/api/plane/issues
 
 - [ ] `make bootstrap` 成功，两个组件 `.venv` 建立
 - [ ] shell 无残留 `PLANE_*` / `TICKET_*` 变量
-- [ ] `make test` 全部通过（harness 108 + ticket-adapter 21）
+- [ ] `make test` 全部通过（harness 115 + ticket-adapter 21）
 - [ ] `make demo` 7 步输出符合第 3 节预期
 - [ ] 手工场景 1–8 按预期通过（重点核对幂等、去重、复核标签切换、模板渲染、退出码）
 - [ ] 生成的 HTML 报告可打开且内容完整
@@ -368,8 +369,6 @@ curl -s http://127.0.0.1:8000/api/plane/issues
 | 真实 Plane 报 `429 RATE_LIMIT_EXCEEDED` | 判重时逐缺陷拉全量工单列表、无 429 退避 | 降频/串行/排查共用 Key，详见 5.4 |
 | 真实 Plane 重复建单或重复追加评论 | Plane 剥离 HTML 注释 marker + 模型签名漂移 | 当前靠 `derive_signature` + `fp:*` 标签 + 本地存储判重；勿删 marker 与 fp 标签，详见 5.4 |
 | `uv pip install dist/*.whl` 报 `No virtual environment found` | 根目录无 `.venv` | 用组件 venv 的 python -m pip、独立 venv 或 `--system` |
-| 用模板文件（如 `bug-report-template.md`）跑 `run` 生成占位符工单 | 模板占位小节被 mock 规则解析为缺陷 | 只输入真实报告；误建单用 `reject` 或隔离数据目录清理，详见 5.4 |
-| `git` 报 `not a git repository` | 在 `/testCode` 而非 `/testCode/report-agent` 执行 | 先 `cd /testCode/report-agent` |
 
 ---
 
